@@ -9,7 +9,8 @@
   slopes two side-by-side tiles at once into a hill or dip. Also runs from the command line.
 - Official Aseprite scripting API docs in `docs/aseprite/`, with `tools/update-docs.sh` to
   refresh them.
-- `tools/link-scripts.sh` links the repo's scripts into Aseprite's scripts folder.
+- `tools/link-scripts.sh` links the repo's scripts straight into Aseprite's scripts folder,
+  so each one appears directly in File > Scripts (no extra submenu).
 
 ## 2020-12-20
 

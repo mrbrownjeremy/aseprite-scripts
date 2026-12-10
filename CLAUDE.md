@@ -12,7 +12,7 @@ scripts/<script-name>/
   tests/run.sh         headless tests (optional, but add them when logic is testable)
 tools/
   aseprite-path.sh     sets $ASEPRITE to the CLI binary (sourced by other tools)
-  link-scripts.sh      symlinks scripts/*/*.lua into Aseprite's scripts folder
+  link-scripts.sh      symlinks scripts/*/*.lua into the top of Aseprite's scripts folder
   update-docs.sh       refreshes docs/aseprite/
 docs/aseprite/         official Aseprite docs as Markdown (see below)
 plugins/               Nudge extension (src/ and packaged .aseprite-extension)

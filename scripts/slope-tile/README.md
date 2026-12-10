@@ -10,7 +10,7 @@ On a 16 × 16 tile with 4 steps, the strips are 4 px wide and move 1, 2, 3 and 4
 
 1. Select the flat tile with the rectangle marquee.
    For **Up and down**, select two flat tiles side by side (e.g. 32 × 16).
-2. File > Scripts > Aseprite Scripts (repo) > Slope Tile.
+2. File > Scripts > Slope Tile.
 3. Pick the options and press OK. It's one undo step.
 
 | Option | What it does |
