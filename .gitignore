@@ -1,0 +1,3 @@
+.DS_Store
+# User-guide pages from aseprite/docs have no license: fetched locally by tools/update-docs.sh
+docs/aseprite/guide/

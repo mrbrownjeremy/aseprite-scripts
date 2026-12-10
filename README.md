@@ -2,6 +2,13 @@
 
 Lua scripts for the pixel art and animation program [Aseprite](https://www.aseprite.org/).
 
+| Script | What it does |
+| --- | --- |
+| [Slope Tile](scripts/slope-tile/) | Turns a flat terrain tile into a stair-stepped slope (up, down, or a hill/dip across two tiles at once). |
+| Align, Change Selection Color Property, Duplicate activeLayer, Duplicate and Link Cels, Fade In-Out, Move Cels, Move to Canvas Center, Scrolling, Shift Cels | Older single-file scripts in [scripts/](scripts/). |
+| [Nudge](plugins/) | Extension (plugin). |
+
+Newer scripts each have their own folder under `scripts/`, with a README describing the options.
 
 ## How to Install
 
@@ -9,9 +16,16 @@ You can download all the files in this repository as a zip here: <https://github
 
 ### Install Scripts
 
-After you unzip the download, move the Lua files in the *Scripts* folder to your [Aseprite user scripts folder](https://community.aseprite.org/t/locate-user-scripts-folder/2170).
+After you unzip the download, move the Lua files from the *scripts* folder (and from each
+script's own folder, e.g. `scripts/slope-tile/Slope Tile.lua`) to your
+[Aseprite user scripts folder](https://community.aseprite.org/t/locate-user-scripts-folder/2170)
+(File → Scripts → Open Scripts Folder).
 
-The next time you use Aseprite, those scripts will be available from **File → Scripts**.
+The next time you use Aseprite, or after File → Scripts → Rescan Scripts Folder, those
+scripts will be available from **File → Scripts**.
+
+On macOS, from a clone of this repo, `tools/link-scripts.sh` links the foldered scripts in
+instead, so pulling updates them in place.
 
 ### Install Plugins
 
@@ -30,4 +44,15 @@ Alternatively, you can import plugins using Aseprite:
 
 You can use Aseprite's **Keyboard Shortcuts** interface (Edit → Keyboard Shortcuts) to create keybindings for each of these scripts and any custom commands a plugin may create.
 
+## Aseprite docs
 
+`docs/aseprite/api/` is a copy of the official
+[Aseprite scripting API reference](https://github.com/aseprite/api) (MIT license, see
+`docs/aseprite/api/LICENSE.txt`). `tools/update-docs.sh` refreshes it and also downloads
+the scripting and command-line pages of the [Aseprite user guide](https://github.com/aseprite/docs)
+locally (not committed).
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE). The vendored API docs in `docs/aseprite/api/` keep their
+own MIT license.
