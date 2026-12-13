@@ -7,6 +7,7 @@
 - Slope Tile builds the whole slope from one selected tile, repeating it as many times as
   the steps need. Length can be whole tiles, the exact length of the steps, or fitted into
   the selection as before. A new Step width option sets how wide each step is.
+- Slope Tile can fill the gap under a slope (off by default), making a solid hill or ramp.
 - Slope Tile can grow the canvas when a slope doesn't fit (off by default), and says when
   a slope runs past the canvas or replaces art next to the tile.
 - Slope Tile: curved slopes. Shape can be straight, convex (bulges up) or concave (dips in),

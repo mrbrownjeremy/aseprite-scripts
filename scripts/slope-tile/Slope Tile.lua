@@ -11,7 +11,7 @@
 --     --script-param length=tiles --script "Slope Tile.lua" --save-as sloped.png
 -- Params: steps, stepwidth, rise, direction (up|down|both),
 --         shape (straight|convex|concave), length (fit|tiles|exact),
---         clip (true|false), grow (true|false), x, y, width, height.
+--         clip (true|false), fill (true|false), grow (true|false), x, y, width, height.
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
@@ -32,7 +32,7 @@ end
 -- then down. A negative rise turns any direction over, so "both" makes a dip.
 function M.options(p)
   local opts = { steps = p.steps, stepWidth = p.stepWidth, rise = p.rise, shape = p.shape,
-                 length = p.length, clip = p.clip, grow = p.grow,
+                 length = p.length, clip = p.clip, fill = p.fill, grow = p.grow,
                  dir = p.direction == "down" and -1 or 1, both = p.direction == "both" }
   if opts.rise < 0 then opts.rise, opts.dir = -opts.rise, -opts.dir end
   return opts
@@ -130,7 +130,7 @@ function M.describe(tileW, opts)
   local size = width .. " px wide"
   if opts.length == "tiles" then
     local tiles = width // tileW
-    size = tiles .. (tiles == 1 and " tile, " or " tiles, ") .. size
+    size = tiles .. (tiles == 1 and " tile, " or " tiles, ") .. width .. " px"
   end
   local widths = minW == maxW and minW or (minW .. "-" .. maxW)
   local text = ("%s %s: %s.\n%d %s, %s px wide, %s %s px."):format(
@@ -162,7 +162,7 @@ function M.wrap(text, maxWidth, measure)
 end
 
 M.DEFAULTS = { version = 2, direction = "up", shape = "straight", length = "tiles",
-               steps = 4, stepWidth = 4, rise = 1, clip = false, grow = false }
+               steps = 4, stepWidth = 4, rise = 1, clip = false, fill = false, grow = false }
 
 -- Saved settings with anything missing or unusable replaced by its default.
 function M.cleanSettings(saved)
@@ -242,6 +242,21 @@ local function drawSlope(img, ox, oy, area, mask, opts, clear, isEmpty)
           if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height
             and not isEmpty(p[2]) then
             img:drawPixel(ix, iy, p[2])
+          end
+        end
+
+        -- Carry the column's lowest pixel down to the slope's base, through
+        -- whatever is empty. A tile with nothing on its bottom row has no gap.
+        local last = tile[col][#tile[col]]
+        if opts.fill and last and not isEmpty(last[2]) then
+          local base = last[1]
+          if opts.dir == -1 and not opts.clip then base = base + opts.steps * opts.rise end
+          for ty = last[1] - offsets[x] + 1, base do
+            local iy = ty - oy
+            if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height then
+              local v = img:getPixel(ix, iy)
+              if isEmpty(v) or v == clear then img:drawPixel(ix, iy, last[2]) end
+            end
           end
         end
       end
@@ -381,6 +396,7 @@ if not app.isUIAvailable then
     shape = p.shape or "straight",
     length = p.length or "fit",
     clip = truthy(p.clip),
+    fill = truthy(p.fill),
   }
   -- A longer slope needs the room, so the canvas grows unless told not to.
   if p.grow then picked.grow = truthy(p.grow) else picked.grow = picked.length ~= "fit" end
@@ -489,6 +505,7 @@ local function readSettings()
     stepWidth = math.floor(d.stepWidth or 0),
     rise = math.floor(d.rise or 0),
     clip = d.clip,
+    fill = d.fill,
     grow = d.grow,
   }
 end
@@ -577,6 +594,8 @@ dlg
   :separator{ text = "Edges" }
   :check{ id = "clip", label = "Pixels", text = "Keep inside selection height",
           selected = settings.clip, onclick = refresh }
+  :check{ id = "fill", label = "Gap", text = "Fill under the slope",
+          selected = settings.fill, onclick = refresh }
   :check{ id = "grow", label = "Canvas", text = "Grow to fit the slope",
           selected = settings.grow, onclick = refresh }
   :separator{ text = "Preview" }

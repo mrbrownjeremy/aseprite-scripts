@@ -25,6 +25,7 @@ tile's rows. The dialog says so when there's art in the way.
 | Step width (px) | How wide each step is. Default 4. Not used by Fit the selection. |
 | Rise per step (px) | How far each step moves past the last. Default 1. Negative turns the slope over. |
 | Keep inside selection height | Off (default): strips move freely above or below the tile's rows. On: pixels pushed past them are dropped, so tiles above and below are never touched. |
+| Fill under the slope | Off (default): the gap a raised strip leaves beneath it stays empty. On: each column's bottom pixel is carried down to a flat base, for a solid hill or ramp. Only empty pixels are filled, and only under tiles that reach their bottom row. Best with a plain bottom row; a textured one makes vertical streaks. |
 | Grow to fit the slope | Off (default): the canvas stays as it is. What runs past the edge is kept on the layer but hidden (a background layer can't keep it). On: the canvas gets bigger to show it all. |
 
 The dialog previews the result with your own pixels as you change options, along with the
@@ -36,7 +37,7 @@ quits, the script saves `slope-tile.json` in Aseprite's settings folder, and Ase
 permission for that. Tick "Give full trust to this script" to be asked only once. If you
 refuse, the options last until you quit.
 
-Moving a strip leaves a gap at the other end (at the bottom for an up slope). Fill it the
+Raising a strip leaves a gap beneath it. Turn on **Fill under the slope**, or fill it the
 way you normally would, e.g. with the paint bucket.
 
 Works on the active layer and frame, in RGB, grayscale and indexed modes. Tilemap layers
@@ -53,8 +54,8 @@ aseprite -b flat.png --script-param steps=8 --script-param direction=both --scri
 
 Params: `steps`, `stepwidth`, `rise`, `direction` (`up`/`down`/`both`),
 `shape` (`straight`/`convex`/`concave`), `length` (`fit`/`tiles`/`exact`, default `fit`),
-`clip` (`true`/`false`, default `false`: keep inside the height), `grow` (`true`/`false`,
-default `true` unless `length` is `fit`), `x`, `y`, `width`, `height`.
+`clip` (`true`/`false`, default `false`: keep inside the height), `fill` (`true`/`false`, default `false`),
+`grow` (`true`/`false`, default `true` unless `length` is `fit`), `x`, `y`, `width`, `height`.
 
 ## Tests
 

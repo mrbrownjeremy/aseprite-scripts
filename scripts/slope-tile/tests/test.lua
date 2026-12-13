@@ -256,6 +256,51 @@ do
   s:close()
 end
 
+-- Filling the gap: solid down to a flat base, in the color of each column's bottom row.
+for _, direction in ipairs({ "up", "down", "both" }) do
+  local s, flat = rainbow()
+  local opts = M.options({ direction = direction, length = "tiles", steps = 8, stepWidth = 4,
+    rise = 2, fill = true, grow = true })
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil, opts)
+  local got = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
+  for x = 0, s.width - 1 do
+    local top, bottom = column(s, x)
+    check("fill " .. direction, bottom == s.height - 1, ("x=%d stops at %s"):format(x, tostring(bottom)))
+    check("fill " .. direction, got:getPixel(x, s.height - 1) == flat:getPixel(x % 16, 15),
+      ("x=%d wrong color"):format(x))
+    for y = top, bottom do
+      check("fill " .. direction, app.pixelColor.rgbaA(got:getPixel(x, y)) > 0, ("hole at %d,%d"):format(x, y))
+    end
+  end
+  s:close()
+end
+
+-- Nothing to fill under a tile that doesn't reach its bottom row.
+do
+  local s = Sprite(16, 16, ColorMode.RGB)
+  local img = Image(16, 16, ColorMode.RGB)
+  for x = 0, 15 do img:drawPixel(x, 8, SOLID) end
+  s.cels[1].image = img
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
+    M.options({ direction = "up", length = "tiles", steps = 4, stepWidth = 4, rise = 1, fill = true }))
+  local top, bottom = column(s, 15)
+  check("fill floating", top == 4 and bottom == 4, "filled under a floating tile")
+  s:close()
+end
+
+-- The fill leaves existing art below alone.
+do
+  local s = flatSprite(16, 32, 0)
+  local other = app.pixelColor.rgba(1, 2, 3, 255)
+  local img = s.cels[1].image:clone()
+  for x = 0, 15 do img:drawPixel(x, 19, other) end
+  s.cels[1].image = img
+  M.apply(s, s.layers[1], s.frames[1], Rectangle(0, 0, 16, 16), nil,
+    M.options({ direction = "down", length = "tiles", steps = 4, stepWidth = 4, rise = 1, fill = true }))
+  check("fill keeps art", s.cels[1].image:getPixel(0, 19) == other, "art below was painted over")
+  s:close()
+end
+
 -- Background layers stay the size of the canvas.
 for _, grow in ipairs({ true, false }) do
   local s = flatSprite(16, 16, 0)
@@ -275,7 +320,7 @@ check("dip", dip.both and dip.dir == -1 and dip.rise == 2, "expected a dip")
 local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
 checkText("describe hill", M.describe(16,
   { steps = 8, stepWidth = 4, rise = 1, dir = 1, both = true, length = "tiles" }),
-  "Straight hill: 4 tiles, 64 px wide.\n8 steps, 4 px wide, up 1-8 px.")
+  "Straight hill: 4 tiles, 64 px.\n8 steps, 4 px wide, up 1-8 px.")
 checkText("describe curve", M.describe(16, { steps = 4, rise = 1, dir = -1, shape = "concave" }),
   "Concave slope down: 16 px wide.\n4 steps, 2-8 px wide, down 1-4 px.")
 checkText("describe too many", M.describe(16, { steps = 9, rise = 1, dir = 1, both = true }),
