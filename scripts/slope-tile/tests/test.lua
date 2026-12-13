@@ -60,12 +60,6 @@ local function run(name, w, h, ground, opts, expectTop, expectBottom)
   s:close()
 end
 
--- Strip widths for odd sizes.
-local e = M.stripEdges(16, 4)
-check("edges 16/4", e[1] == 0 and e[2] == 4 and e[3] == 8 and e[4] == 12 and e[5] == 16, "bad edges")
-e = M.stripEdges(10, 4)
-check("edges 10/4", e[1] == 0 and e[5] == 10, "edges must span the whole width")
-
 -- Up: strip i (1-4) rises i px; bottom rows open up.
 run("up 16", 16, 16, 8, { steps = 4, rise = 1, dir = 1, both = false, clip = true },
   function(x) return 8 - (x // 4 + 1) end,
@@ -113,11 +107,101 @@ for _, clip in ipairs({ true, false }) do
   s:close()
 end
 
--- Non-square, uneven width (10 x 8, 3 steps).
-run("10 wide 3 steps", 10, 8, 4, { steps = 3, rise = 1, dir = 1, both = false, clip = true },
-  function(x)
-    local edges = M.stripEdges(10, 3)
-    for i = 1, 3 do if x < edges[i + 1] then return 4 - i end end
-  end)
+-- Offsets as a string, for comparing whole profiles.
+local function profile(w, opts)
+  opts.rise = opts.rise or 1
+  local o, out = M.columnOffsets(w, opts), {}
+  for x = 0, w - 1 do out[#out + 1] = math.abs(o[x]) end
+  return table.concat(out, " ")
+end
+local function checkProfile(name, w, opts, want)
+  local got = profile(w, opts)
+  check(name, got == want, "got " .. got .. ", expected " .. want)
+end
+
+-- Uneven widths: steps differ by at most 1 px, and the second half is a true mirror.
+checkProfile("10 wide 4 steps", 10, { steps = 4, dir = 1 }, "1 1 1 2 2 3 3 3 4 4")
+checkProfile("uneven hill", 20, { steps = 4, dir = 1, both = true },
+  "1 1 1 2 2 3 3 3 4 4 4 4 3 3 3 2 2 1 1 1")
+
+-- Every straight slope matches evenly spaced strip edges.
+for w = 1, 70 do
+  for steps = 1, w do
+    local o = M.columnOffsets(w, { steps = steps, rise = 1, dir = 1, shape = "straight" })
+    for i = 1, steps do
+      local from = math.floor((i - 1) * w / steps + 0.5)
+      local to = math.floor(i * w / steps + 0.5) - 1
+      for x = from, to do
+        check("edges", o[x] == i, ("w=%d steps=%d x=%d got %d"):format(w, steps, x, o[x]))
+      end
+    end
+  end
+end
+
+-- Curves. Convex up is steep first, concave up is steep last; going down they swap.
+local early, late = "1 1 2 2 2 3 3 3 4 4 4 4 4 4 4 4", "1 1 1 1 1 1 1 1 2 2 2 3 3 3 4 4"
+checkProfile("convex up", 16, { steps = 4, dir = 1, shape = "convex" }, early)
+checkProfile("concave up", 16, { steps = 4, dir = 1, shape = "concave" }, late)
+checkProfile("convex down", 16, { steps = 4, dir = -1, shape = "convex" }, late)
+checkProfile("concave down", 16, { steps = 4, dir = -1, shape = "concave" }, early)
+
+-- Curves end where the straight slope does and never turn back, at any size.
+for _, shape in ipairs({ "convex", "concave" }) do
+  for _, dir in ipairs({ 1, -1 }) do
+    for w = 2, 40 do
+      for steps = 1, w do
+        local o = M.columnOffsets(w, { steps = steps, rise = 2, dir = dir, shape = shape })
+        check("curve end", o[w - 1] == steps * 2 * dir, ("w=%d steps=%d"):format(w, steps))
+        for x = 1, w - 1 do
+          check("curve order", o[x] * dir >= o[x - 1] * dir, ("w=%d steps=%d x=%d"):format(w, steps, x))
+        end
+      end
+    end
+  end
+end
+
+-- The preview shows exactly what OK produces, in every color mode.
+for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
+  for _, clip in ipairs({ true, false }) do
+    local s = Sprite(16, 24, mode)
+    local value = 3
+    if mode == ColorMode.RGB then value = SOLID
+    elseif mode == ColorMode.GRAY then value = app.pixelColor.graya(120, 255)
+    else
+      local pal = Palette(8)
+      pal:setColor(3, Color(200, 100, 50))
+      s:setPalette(pal)
+    end
+    local img = Image(16, 10, mode)
+    for y = 0, 9 do for x = 0, 15 do img:drawPixel(x, y, value) end end
+    s:newCel(s.layers[1], 1, img, Point(0, 10))
+    local opts = { steps = 4, rise = 1, dir = 1, shape = "convex", clip = clip }
+    local area = Rectangle(0, 8, 16, 12)
+    local base = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
+    local shown = M.preview(base, s.bounds, s.layers[1], area, nil, opts)
+    M.apply(s, s.layers[1], s.frames[1], area, nil, opts)
+    local result = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
+    check("preview", not shown:isEmpty() and shown:isEqual(result),
+      "differs from the result, mode " .. tostring(mode) .. " clip " .. tostring(clip))
+    s:close()
+  end
+end
+
+-- Info text and wrapping.
+local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
+checkText("describe hill", M.describe(64, { steps = 4, rise = 1, dir = 1, both = true }),
+  "A straight hill across two tiles.\n4 steps, 8 px wide, up 1-4 px.")
+checkText("describe curve", M.describe(16, { steps = 4, rise = 1, dir = -1, shape = "concave" }),
+  "A concave slope falling left to right.\n4 steps, 2-8 px wide, down 1-4 px.")
+checkText("describe too many", M.describe(16, { steps = 9, rise = 1, dir = 1, both = true }),
+  "That's more steps than there are columns (8 px).")
+checkText("wrap", table.concat(M.wrap("aa bb cc dddddddd\ne", 5, function(s) return #s end), "|"),
+  "aa bb|cc|dddddddd|e")
+
+-- Saved settings: good values survive, bad ones fall back.
+local c = M.cleanSettings({ direction = "down", shape = "wavy", both = true, steps = -2, rise = 3.0 })
+check("settings", c.direction == "down" and c.shape == "straight" and c.both and c.steps == 4
+  and c.rise == 3 and c.clip == true, "bad cleanup")
+check("settings none", M.cleanSettings(nil).steps == 4, "defaults expected")
 
 if failures == 0 then print("All slope tests passed") else print(failures .. " failure(s)") end

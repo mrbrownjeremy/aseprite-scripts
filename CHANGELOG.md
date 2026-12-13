@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-13
+
+### Added
+
+- Slope Tile: curved slopes. Shape can be straight, convex (bulges up) or concave (dips in),
+  also from the command line with `shape`.
+- Slope Tile: a live preview of the result, drawn with your own pixels.
+- Slope Tile remembers the options you last used. Aseprite asks permission to save them for
+  the next launch; if refused, they last until it quits.
+
+### Changed
+
+- Slope Tile's dialog stays the same size as options change, and its text wraps.
+- From the command line, Slope Tile reports impossible options (such as more steps than
+  columns) instead of running with them.
+
+### Fixed
+
+- Slope Tile: hills and dips are exact mirrors when the steps don't divide the tile evenly.
+
 ## 2026-12-10
 
 ### Added
