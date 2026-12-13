@@ -1,29 +1,34 @@
 # Slope Tile
 
-Turns a flat terrain tile into a sloped one for side-view games, the stair-step way: the
-selection is cut into vertical strips (steps), and each strip moves 1 px further than the
-one before it. The slope can be straight, convex or concave.
+Builds a slope out of one flat terrain tile for side-view games, the stair-step way: the
+tile repeats to the right for as long as the slope needs, is cut into vertical strips
+(steps), and each strip moves 1 px further than the one before it. Slopes can be straight,
+convex or concave.
 
-On a 16 × 16 tile with 4 steps, the strips are 4 px wide and move 1, 2, 3 and 4 px.
+With a 16 x 16 tile, 12 steps that are 4 px wide make a slope 3 tiles long and 12 px tall.
 
 ## Use
 
-1. Select the flat tile with the rectangle marquee.
-   For **Up and down**, select two flat tiles side by side (e.g. 32 × 16).
+1. Select one flat tile with the rectangle marquee.
 2. File > Scripts > Slope Tile.
 3. Pick the options and press OK. It's one undo step.
 
+The slope starts at the selected tile and runs to the right, replacing anything in that
+tile's rows. The dialog says so when there's art in the way.
+
 | Option | What it does |
 | --- | --- |
-| Direction: Up / Down | Up rises left to right; Down falls left to right. |
+| Direction | **Up** rises left to right, **Down** falls left to right, **Both** goes up and then mirrors back down to make a hill, twice as long. For a dip, use Both with a negative rise. |
 | Shape | **Straight** (default) has steps of equal width. **Convex** bulges up: rounded hilltops. **Concave** dips in: valleys, bowls and pointed peaks. Curves use narrow steps where they're steep and wide ones where they're gentle, and end at the same height as a straight slope. |
-| Up and down | Treats the selection as two tiles: the left half slopes the chosen way, the right half is its mirror. Up makes a hill, Down makes a dip, so the two tiles meet cleanly. |
-| Steps | How many strips to cut each tile into. Default 4. Any tile size works; widths that don't divide evenly get strips that differ by 1 px. |
-| Rise per step (px) | How far each step moves past the last. Default 1. |
-| Keep inside the selection | On (default): pixels pushed past the selection edge are dropped, so neighboring tiles are never touched. Off: they're drawn outside the selection. |
+| Length | **Whole tiles** (default) uses as many tiles as the steps need, widening the steps to fill the last one. **Exact steps** is steps x step width, wherever that ends. **Fit the selection** squeezes the steps into what's selected, for sloping art that's already as long as you want. |
+| Steps | How many steps the slope has (each side, for Both). Default 4. |
+| Step width (px) | How wide each step is. Default 4. Not used by Fit the selection. |
+| Rise per step (px) | How far each step moves past the last. Default 1. Negative turns the slope over. |
+| Keep inside selection height | Off (default): strips move freely above or below the tile's rows. On: pixels pushed past them are dropped, so tiles above and below are never touched. |
+| Grow to fit the slope | Off (default): the canvas stays as it is. What runs past the edge is kept on the layer but hidden (a background layer can't keep it). On: the canvas gets bigger to show it all. |
 
 The dialog previews the result with your own pixels as you change options, along with the
-step widths and how far they move. More steps make smoother curves; with nearly as many
+length, step widths and how far they move. More steps make smoother curves; with nearly as many
 steps as columns, the steep parts jump several steps at once.
 
 The options you last pressed OK with come back next time. To keep them after Aseprite
@@ -39,15 +44,17 @@ aren't supported; use a regular layer.
 
 ## Command line
 
-With no UI, the script slopes the whole sprite (or a region given with x/y/width/height):
+With no UI, the script uses the whole sprite as the tile (or a region given with
+x/y/width/height):
 
 ```bash
-aseprite -b flat.png --script-param steps=4 --script-param direction=up --script "Slope Tile.lua" --save-as sloped.png
+aseprite -b flat.png --script-param steps=8 --script-param direction=both --script-param length=tiles --script "Slope Tile.lua" --save-as sloped.png
 ```
 
-Params: `steps`, `rise`, `direction` (`up`/`down`),
-`shape` (`straight`/`convex`/`concave`), `both` (`true`/`false`),
-`clip` (`true`/`false`, default `true`), `x`, `y`, `width`, `height`.
+Params: `steps`, `stepwidth`, `rise`, `direction` (`up`/`down`/`both`),
+`shape` (`straight`/`convex`/`concave`), `length` (`fit`/`tiles`/`exact`, default `fit`),
+`clip` (`true`/`false`, default `false`: keep inside the height), `grow` (`true`/`false`,
+default `true` unless `length` is `fit`), `x`, `y`, `width`, `height`.
 
 ## Tests
 

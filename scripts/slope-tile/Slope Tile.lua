@@ -1,26 +1,49 @@
 -- Slope Tile
--- Turns a flat terrain tile into a sloped one by splitting the selection into
--- vertical strips ("steps") and moving each strip 1 px further than the last.
--- The slope can be straight, convex (bulges up) or concave (dips in).
+-- Builds a slope out of one flat terrain tile. The tile is repeated to the right
+-- for as long as the slope needs, cut into vertical strips ("steps"), and each
+-- strip moves 1 px further than the last. Slopes can go up, down or both (a
+-- hill), and be straight, convex (bulges up) or concave (dips in).
 --
--- Use: select the flat tile (or two tiles side by side for "Up and down"),
--- run File > Scripts > Slope Tile, pick the options, OK.
+-- Use: select one flat tile, run File > Scripts > Slope Tile, pick the options, OK.
 --
 -- From the command line (whole sprite, or a region):
---   aseprite -b flat.png --script-param steps=4 --script-param direction=up \
---     --script "Slope Tile.lua" --save-as sloped.png
--- Params: steps, rise, direction (up|down), shape (straight|convex|concave),
---         both (true|false), clip (true|false), x, y, width, height.
+--   aseprite -b flat.png --script-param steps=8 --script-param direction=both \
+--     --script-param length=tiles --script "Slope Tile.lua" --save-as sloped.png
+-- Params: steps, stepwidth, rise, direction (up|down|both),
+--         shape (straight|convex|concave), length (fit|tiles|exact),
+--         clip (true|false), grow (true|false), x, y, width, height.
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
 local M = {}
 
 M.SHAPES = { "straight", "convex", "concave" }
+M.DIRECTIONS = { "up", "down", "both" }
+-- How long the slope is: whole tiles, exactly steps x step width, or squeezed
+-- into the selection.
+M.LENGTHS = { "tiles", "exact", "fit" }
 
-local function isShape(v)
-  for _, s in ipairs(M.SHAPES) do if s == v then return true end end
+local function oneOf(v, list)
+  for _, s in ipairs(list) do if s == v then return true end end
   return false
+end
+
+-- The options the functions below take, from what the user picks. "both" goes up
+-- then down. A negative rise turns any direction over, so "both" makes a dip.
+function M.options(p)
+  local opts = { steps = p.steps, stepWidth = p.stepWidth, rise = p.rise, shape = p.shape,
+                 length = p.length, clip = p.clip, grow = p.grow,
+                 dir = p.direction == "down" and -1 or 1, both = p.direction == "both" }
+  if opts.rise < 0 then opts.rise, opts.dir = -opts.rise, -opts.dir end
+  return opts
+end
+
+-- Width in px of the slope made from a tile `tileW` px wide.
+function M.slopeWidth(tileW, opts)
+  if not opts.length or opts.length == "fit" then return tileW end
+  local w = opts.steps * opts.stepWidth
+  if opts.length == "tiles" then w = math.ceil(w / tileW) * tileW end
+  return opts.both and 2 * w or w
 end
 
 -- How much of the full move is done at `t` (0-1) across the tile. Convex ground
@@ -34,10 +57,10 @@ local function progress(t, dir, shape)
   return t
 end
 
--- Vertical offset (in px, positive = up) for every column of the selection,
+-- Vertical offset (in px, positive = up) for every column of a slope `width` px wide,
 -- indexed from 0. dir = 1 for up, -1 for down. Straight slopes have steps of
 -- equal width (to within 1 px); curves have narrow steps where they're steep and
--- wide ones where they're gentle. With `both`, the selection is two halves: the
+-- wide ones where they're gentle. With `both`, the slope is two halves: the
 -- first slopes in `dir`, the second is its mirror image so they meet at a peak
 -- (up) or a dip (down).
 function M.columnOffsets(width, opts)
@@ -55,20 +78,39 @@ function M.columnOffsets(width, opts)
   return offsets
 end
 
--- What's wrong with the options for a selection this wide, or nil if they're fine.
-function M.problem(width, opts)
-  if opts.steps < 1 or opts.rise < 1 then return "Steps and rise must be 1 or more." end
-  local w = opts.both and width // 2 or width
-  if opts.steps > w then
-    return "That's more steps than there are columns (" .. w .. " px)."
+local MAX_SIZE = 4096
+
+-- What's wrong with the options for a tile this wide, or nil if they're fine.
+function M.problem(tileW, opts)
+  if opts.steps < 1 then return "Steps must be 1 or more." end
+  if opts.rise < 1 then return "Rise can't be 0." end
+  if opts.length == "tiles" or opts.length == "exact" then
+    if opts.stepWidth < 1 then return "Step width must be 1 or more." end
+  else
+    local w = opts.both and tileW // 2 or tileW
+    if opts.steps > w then
+      return "That's more steps than there are columns (" .. w .. " px)."
+    end
+  end
+  if M.slopeWidth(tileW, opts) > MAX_SIZE or opts.steps * opts.rise > MAX_SIZE then
+    return "That slope is too big. The limit is " .. MAX_SIZE .. " px."
   end
 end
 
--- What the options will do, in one to three short lines.
-function M.describe(width, opts)
-  local problem = M.problem(width, opts)
+-- Everything the slope can touch, in sprite coordinates: the tile itself, the
+-- tiles added to its right, and the rows strips move into.
+function M.footprint(area, opts)
+  local move = opts.clip and 0 or opts.steps * opts.rise
+  return Rectangle(area.x, area.y - (opts.dir == 1 and move or 0),
+    math.max(area.width, M.slopeWidth(area.width, opts)), area.height + move)
+end
+
+-- What the options will do, in two or three short lines.
+function M.describe(tileW, opts)
+  local problem = M.problem(tileW, opts)
   if problem then return problem end
 
+  local width = M.slopeWidth(tileW, opts)
   local offsets = M.columnOffsets(width, opts)
   local w = opts.both and width // 2 or width
   local count, minW, maxW, start = 0, math.huge, 0, 0
@@ -82,17 +124,19 @@ function M.describe(width, opts)
     end
   end
 
-  local shape = isShape(opts.shape) and opts.shape or "straight"
   local up = opts.dir == 1
-  local what
-  if opts.both then
-    what = "A " .. shape .. (up and " hill" or " dip") .. " across two tiles."
-  else
-    what = "A " .. shape .. " slope " .. (up and "rising" or "falling") .. " left to right."
+  local shape = opts.shape or "straight"
+  local kind = opts.both and (up and "hill" or "dip") or (up and "slope up" or "slope down")
+  local size = width .. " px wide"
+  if opts.length == "tiles" then
+    local tiles = width // tileW
+    size = tiles .. (tiles == 1 and " tile, " or " tiles, ") .. size
   end
   local widths = minW == maxW and minW or (minW .. "-" .. maxW)
-  local text = ("%s\n%d %s, %s px wide, %s %s px."):format(what, count,
-    count == 1 and "step" or "steps", widths, up and "up" or "down", low == high and low or (low .. "-" .. high))
+  local text = ("%s %s: %s.\n%d %s, %s px wide, %s %s px."):format(
+    shape:sub(1, 1):upper() .. shape:sub(2), kind, size,
+    count, count == 1 and "step" or "steps", widths,
+    up and "up" or "down", low == high and low or (low .. "-" .. high))
   if count < opts.steps then text = text .. "\nSteep parts skip steps." end
   return text
 end
@@ -117,21 +161,27 @@ function M.wrap(text, maxWidth, measure)
   return lines
 end
 
-M.DEFAULTS = { direction = "up", shape = "straight", both = false, steps = 4, rise = 1, clip = true }
+M.DEFAULTS = { version = 2, direction = "up", shape = "straight", length = "tiles",
+               steps = 4, stepWidth = 4, rise = 1, clip = false, grow = false }
 
 -- Saved settings with anything missing or unusable replaced by its default.
 function M.cleanSettings(saved)
   local s = {}
+  -- Settings from before version 2 worked on two selected tiles and kept pixels
+  -- inside the selection by default, so only the basics carry over.
+  local current = saved and saved.version == M.DEFAULTS.version
   for k, default in pairs(M.DEFAULTS) do
     local v = saved and saved[k]
-    if type(v) ~= type(default) then v = default end
+    if type(v) ~= type(default) or (k == "clip" and not current) then v = default end
     s[k] = v
   end
-  if s.direction ~= "down" then s.direction = "up" end
-  if not isShape(s.shape) then s.shape = M.DEFAULTS.shape end
-  for _, k in ipairs({ "steps", "rise" }) do
+  s.version = M.DEFAULTS.version
+  if not oneOf(s.direction, M.DIRECTIONS) then s.direction = M.DEFAULTS.direction end
+  if not oneOf(s.shape, M.SHAPES) then s.shape = M.DEFAULTS.shape end
+  if not oneOf(s.length, M.LENGTHS) then s.length = M.DEFAULTS.length end
+  for _, k in ipairs({ "steps", "stepWidth", "rise" }) do
     s[k] = math.floor(s[k])
-    if s[k] < 1 then s[k] = M.DEFAULTS[k] end
+    if s[k] == 0 or (s[k] < 0 and k ~= "rise") then s[k] = M.DEFAULTS[k] end
   end
   return s
 end
@@ -156,54 +206,85 @@ local function isTransparent(sprite, v)
   else return v == sprite.transparentColor end
 end
 
--- Move the columns of `area` in `img`, whose top-left pixel is at (ox, oy) in
--- sprite coordinates. `isEmpty` says whether a pixel value is transparent.
-local function shiftColumns(img, ox, oy, area, mask, opts, clear, isEmpty)
-  local offsets = M.columnOffsets(area.width, opts)
-  local function inMask(x, y) return (not mask) or mask:contains(x, y) end
-
+-- Replace the tile `area` in `img` with its slope. The image's top-left pixel is at
+-- (ox, oy) in sprite coordinates. `isEmpty` says whether a pixel value is
+-- transparent. Anything already in the tile's rows along the slope is replaced.
+local function drawSlope(img, ox, oy, area, mask, opts, clear, isEmpty)
+  local width = M.slopeWidth(area.width, opts)
+  local offsets = M.columnOffsets(width, opts)
   local top, bottom = area.y, area.y + area.height - 1
+
+  -- Read the whole tile first; the slope is drawn over it. A mask (a selection
+  -- that isn't a rectangle) repeats along with the tile.
+  local tile, inMask = {}, {}
   for col = 0, area.width - 1 do
-    local sx = area.x + col
-    local dy = -offsets[col] -- image y grows downward
-    -- Lift this column's selected pixels out, clear them, then put them back
-    -- shifted.
-    local moved = {}
-    for sy = top, bottom do
-      if inMask(sx, sy) then
-        local ix, iy = sx - ox, sy - oy
-        moved[#moved + 1] = { sy, img:getPixel(ix, iy) }
-        img:drawPixel(ix, iy, clear)
-      end
+    local pixels, inside = {}, {}
+    for y = top, bottom do
+      inside[y] = (not mask) or mask:contains(area.x + col, y)
+      if inside[y] then pixels[#pixels + 1] = { y, img:getPixel(area.x + col - ox, y - oy) } end
     end
-    for _, p in ipairs(moved) do
-      local ty = p[1] + dy
-      local keep = true
-      if opts.clip then keep = ty >= top and ty <= bottom and inMask(sx, ty) end
-      local iy = ty - oy
-      if keep and iy >= 0 and iy < img.height and not isEmpty(p[2]) then
-        img:drawPixel(sx - ox, iy, p[2])
+    tile[col], inMask[col] = pixels, inside
+  end
+
+  -- Past the end of a slope shorter than the tile, what's left of it is cleared.
+  for x = 0, math.max(width, area.width) - 1 do
+    local ix = area.x + x - ox
+    local col = x % area.width
+    if ix >= 0 and ix < img.width then
+      for _, p in ipairs(tile[col]) do
+        local iy = p[1] - oy
+        if iy >= 0 and iy < img.height then img:drawPixel(ix, iy, clear) end
+      end
+      if x < width then
+        for _, p in ipairs(tile[col]) do
+          local ty = p[1] - offsets[x] -- image y grows downward
+          local iy = ty - oy
+          if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height
+            and not isEmpty(p[2]) then
+            img:drawPixel(ix, iy, p[2])
+          end
+        end
       end
     end
   end
 end
 
--- Apply the slope to `layer` at `frame` inside `area` (a Rectangle in sprite
--- coordinates). `mask` is an optional Selection limiting which pixels move.
--- opts: steps, rise, dir (1|-1), shape (see M.SHAPES), both, clip
+-- Draw the slope on `layer` at `frame` from the tile in `area` (a Rectangle in
+-- sprite coordinates). `mask` is an optional Selection limiting which pixels count.
+-- opts: see M.options
 function M.apply(sprite, layer, frame, area, mask, opts)
-  local cel = layer:cel(frame)
-  if not cel then return end -- nothing to move on an empty cel
+  if not layer:cel(frame) then return end -- nothing to move on an empty cel
 
-  -- Work on an image that covers the cel, the canvas and the area, so moved
-  -- pixels have somewhere to land.
+  if opts.grow then
+    local past = M.pastCanvas(sprite, layer, frame, area, mask, opts)
+    if past then
+      app.command.CanvasSize{ ui = false, trimOutside = false,
+        left = past.left, top = past.top, right = past.right, bottom = past.bottom }
+      if mask then
+        local moved = Selection()
+        moved:add(mask)
+        -- The sprite's own selection may or may not have moved with the canvas.
+        moved.origin = Point(area.x + past.left, area.y + past.top)
+        mask = moved
+      end
+      area = Rectangle(area.x + past.left, area.y + past.top, area.width, area.height)
+    end
+  end
+
+  -- Work on an image that covers the cel, the canvas and the slope, so moved
+  -- pixels have somewhere to land, even past the canvas. A background layer
+  -- always matches the canvas.
+  local cel = layer:cel(frame)
   local clear = clearValue(sprite, layer)
-  local bounds = cel.bounds:union(sprite.bounds):union(area)
+  local bounds = sprite.bounds
+  if not layer.isBackground then
+    bounds = cel.bounds:union(bounds):union(M.footprint(area, opts))
+  end
   local img = Image(bounds.width, bounds.height, sprite.colorMode)
   img:clear(clear)
   img:drawImage(cel.image, Point(cel.position.x - bounds.x, cel.position.y - bounds.y))
 
-  shiftColumns(img, bounds.x, bounds.y, area, mask, opts, clear,
+  drawSlope(img, bounds.x, bounds.y, area, mask, opts, clear,
     function(v) return isTransparent(sprite, v) end)
 
   cel.image = img
@@ -244,10 +325,26 @@ end
 -- of `rect`, which must contain `area`.
 function M.preview(base, rect, layer, area, mask, opts)
   local img = base:clone()
-  shiftColumns(img, rect.x, rect.y, area, mask, opts,
+  drawSlope(img, rect.x, rect.y, area, mask, opts,
     layer.isBackground and app.bgColor.rgbaPixel or 0,
     function(v) return app.pixelColor.rgbaA(v) == 0 end)
   return img
+end
+
+-- How far the slope's pixels run past each side of the canvas, or nil if they fit.
+-- `img` is the preview of the slope's footprint; it's made here if left out.
+function M.pastCanvas(sprite, layer, frame, area, mask, opts, img)
+  local rect = M.footprint(area, opts)
+  img = img or M.preview(M.rgbCopy(sprite, layer, frame, rect), rect, layer, area, mask, opts)
+  if img:isEmpty() then return end
+  local b, canvas = img:shrinkBounds(), sprite.bounds
+  local x, y = rect.x + b.x, rect.y + b.y
+  local past = {
+    left = math.max(0, -x), top = math.max(0, -y),
+    right = math.max(0, x + b.width - canvas.width),
+    bottom = math.max(0, y + b.height - canvas.height),
+  }
+  if past.left + past.top + past.right + past.bottom > 0 then return past end
 end
 
 -- Loaded by the tests: hand back the functions without running anything.
@@ -276,18 +373,26 @@ if not app.isUIAvailable then
   if p.width and p.height then
     area = Rectangle(tonumber(p.x) or 0, tonumber(p.y) or 0, tonumber(p.width), tonumber(p.height))
   end
-  local opts = {
+  local picked = {
     steps = tonumber(p.steps) or 4,
+    stepWidth = tonumber(p.stepwidth) or 4,
     rise = tonumber(p.rise) or 1,
-    dir = (p.direction == "down") and -1 or 1,
+    direction = p.direction or "up",
     shape = p.shape or "straight",
-    both = truthy(p.both),
-    clip = p.clip == nil or truthy(p.clip),
+    length = p.length or "fit",
+    clip = truthy(p.clip),
   }
-  if not isShape(opts.shape) then
-    print("Slope Tile: shape must be " .. table.concat(M.SHAPES, ", ") .. ".")
-    return
+  -- A longer slope needs the room, so the canvas grows unless told not to.
+  if p.grow then picked.grow = truthy(p.grow) else picked.grow = picked.length ~= "fit" end
+  for name, list in pairs({ direction = M.DIRECTIONS, shape = M.SHAPES, length = M.LENGTHS }) do
+    if not oneOf(picked[name], list) then
+      print("Slope Tile: " .. name .. " must be " .. table.concat(list, ", ") .. ".")
+      return
+    end
   end
+  local opts = M.options(picked)
+  -- Older spelling of direction=both, where direction=down made a dip.
+  if truthy(p.both) then opts.both = true end
   local problem = M.problem(area.width, opts)
   if problem then print("Slope Tile: " .. problem) return end
   app.transaction("Slope Tile", function()
@@ -342,8 +447,7 @@ if err then return app.alert{ title = "Slope Tile", text = err } end
 local sel = sprite.selection
 if sel.isEmpty then
   return app.alert{ title = "Slope Tile",
-    text = { "Select the flat tile first.",
-             "For \"Up and down\", select two tiles side by side." } }
+    text = "Select one flat tile first." }
 end
 local area = sel.bounds
 local frame = app.frame
@@ -354,45 +458,73 @@ local SHAPE_NAMES = {
   convex = "Convex (bulges up)",
   concave = "Concave (dips in)",
 }
-local shapeOptions, shapeByName = {}, {}
-for _, shape in ipairs(M.SHAPES) do
-  shapeOptions[#shapeOptions + 1] = SHAPE_NAMES[shape]
-  shapeByName[SHAPE_NAMES[shape]] = shape
+local LENGTH_NAMES = {
+  tiles = "Whole tiles",
+  exact = "Exact steps",
+  fit = "Fit the selection",
+}
+
+-- Combobox options for `keys`, and a table to get the key back from its name.
+local function choices(keys, names)
+  local options, byName = {}, {}
+  for _, key in ipairs(keys) do
+    options[#options + 1] = names[key]
+    byName[names[key]] = key
+  end
+  return options, byName
 end
+local shapeOptions, shapeByName = choices(M.SHAPES, SHAPE_NAMES)
+local lengthOptions, lengthByName = choices(M.LENGTHS, LENGTH_NAMES)
 
 local dlg = Dialog{ title = "Slope Tile" }
 
-local function readOptions()
+local function readSettings()
   local d = dlg.data
   return {
-    steps = math.floor(d.steps or 0),
-    rise = math.floor(d.rise or 0),
-    dir = d.up and 1 or -1,
+    version = M.DEFAULTS.version,
+    direction = d.up and "up" or d.down and "down" or "both",
     shape = shapeByName[d.shape],
-    both = d.both,
+    length = lengthByName[d.length],
+    steps = math.floor(d.steps or 0),
+    stepWidth = math.floor(d.stepWidth or 0),
+    rise = math.floor(d.rise or 0),
     clip = d.clip,
+    grow = d.grow,
   }
 end
 
 -- The preview and its text are canvases, not labels: changing a label's text
 -- makes Aseprite resize the dialog to fit it.
-local CANVAS_W, PREVIEW_H, TEXT_H = 160, 100, 40
+local CANVAS_W, PREVIEW_H, TEXT_H = 160, 100, 50
 local previewImage, infoText = nil, ""
 local base, baseRect
 
 local function refresh()
-  local opts = readOptions()
+  local opts = M.options(readSettings())
   infoText = M.describe(area.width, opts)
-  local valid = not M.problem(area.width, opts)
 
-  -- With "Keep inside" off, leave room to show what lands outside.
-  local margin = 0
-  if valid and not opts.clip then margin = math.min(opts.steps * opts.rise, area.height) end
-  local rect = Rectangle(area.x, area.y - margin, area.width, area.height + 2 * margin)
+  local problem = M.problem(area.width, opts)
+  local rect = problem and area or M.footprint(area, opts)
   if not base or rect ~= baseRect then
     base, baseRect = M.rgbCopy(sprite, layer, frame, rect), rect
   end
-  previewImage = valid and M.preview(base, rect, layer, area, sel, opts) or base
+  if problem then
+    previewImage = base
+  else
+    previewImage = M.preview(base, rect, layer, area, sel, opts)
+    local extra = rect.width - area.width
+    if extra > 0 and not layer.isBackground then
+      local beside = Image(base, Rectangle(area.width, area.y - rect.y, extra, area.height))
+      if not beside:isEmpty() then infoText = infoText .. "\nReplaces art to the right." end
+    end
+    local past = M.pastCanvas(sprite, layer, frame, area, sel, opts, previewImage)
+    if past and opts.grow then
+      infoText = infoText .. ("\nCanvas grows to %d x %d px."):format(
+        sprite.width + past.left + past.right, sprite.height + past.top + past.bottom)
+    elseif past then
+      infoText = infoText .. "\nRuns past the canvas edge."
+    end
+  end
   dlg:repaint()
 end
 
@@ -425,22 +557,28 @@ local function paintText(ev)
 end
 
 dlg
-  :label{ label = "Selection", text = area.width .. " x " .. area.height .. " px" }
+  :label{ label = "Tile", text = area.width .. " x " .. area.height .. " px" }
   :separator{ text = "Slope" }
   :radio{ id = "up", label = "Direction", text = "Up", selected = settings.direction == "up",
           onclick = refresh }
   :radio{ id = "down", text = "Down", selected = settings.direction == "down", onclick = refresh }
+  :radio{ id = "both", text = "Both", selected = settings.direction == "both", onclick = refresh }
   :combobox{ id = "shape", label = "Shape", option = SHAPE_NAMES[settings.shape],
              options = shapeOptions, onchange = refresh }
-  :check{ id = "both", label = "Up and down", text = "Two tiles side by side",
-          selected = settings.both, onclick = refresh }
+  :combobox{ id = "length", label = "Length", option = LENGTH_NAMES[settings.length],
+             options = lengthOptions, onchange = refresh }
   :separator{ text = "Steps" }
   :number{ id = "steps", label = "Steps", text = tostring(settings.steps), decimals = 0,
            onchange = refresh }
+  :number{ id = "stepWidth", label = "Step width (px)", text = tostring(settings.stepWidth),
+           decimals = 0, onchange = refresh }
   :number{ id = "rise", label = "Rise per step (px)", text = tostring(settings.rise), decimals = 0,
            onchange = refresh }
-  :check{ id = "clip", label = "Pixels", text = "Keep inside the selection",
+  :separator{ text = "Edges" }
+  :check{ id = "clip", label = "Pixels", text = "Keep inside selection height",
           selected = settings.clip, onclick = refresh }
+  :check{ id = "grow", label = "Canvas", text = "Grow to fit the slope",
+          selected = settings.grow, onclick = refresh }
   :separator{ text = "Preview" }
   :canvas{ id = "preview", width = CANVAS_W, height = PREVIEW_H, onpaint = paintPreview }
   :newrow()
@@ -454,7 +592,8 @@ dlg:show()
 
 if not dlg.data.ok then return end
 
-local opts = readOptions()
+local picked = readSettings()
+local opts = M.options(picked)
 local problem = M.problem(area.width, opts)
 if problem then return app.alert{ title = "Slope Tile", text = problem } end
 
@@ -463,7 +602,4 @@ app.transaction("Slope Tile", function()
 end)
 app.refresh()
 
-saveSettings({
-  direction = opts.dir == 1 and "up" or "down",
-  shape = opts.shape, both = opts.both, steps = opts.steps, rise = opts.rise, clip = opts.clip,
-}, settings)
+saveSettings(picked, settings)

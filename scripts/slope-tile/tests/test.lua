@@ -187,21 +187,109 @@ for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
   end
 end
 
+-- Lengths made from one 16 px tile.
+local function width(o) return M.slopeWidth(16, o) end
+check("exact", width({ steps = 5, stepWidth = 4, length = "exact" }) == 20, "expected 20")
+check("tiles", width({ steps = 5, stepWidth = 4, length = "tiles" }) == 32, "expected 32")
+check("tiles even", width({ steps = 4, stepWidth = 4, length = "tiles" }) == 16, "expected 16")
+check("tiles both", width({ steps = 5, stepWidth = 4, length = "tiles", both = true }) == 64, "expected 64")
+check("fit", width({ steps = 5, stepWidth = 4, length = "fit", both = true }) == 16, "expected 16")
+
+-- One 16 x 16 tile becomes a longer slope: every column is the matching tile
+-- column, moved. Pixels past the canvas survive, or the canvas grows for them.
+local function rainbow()
+  local s = Sprite(16, 16, ColorMode.RGB)
+  local img = Image(16, 16, ColorMode.RGB)
+  for y = 4, 15 do for x = 0, 15 do
+    img:drawPixel(x, y, app.pixelColor.rgba(x * 10 + 5, y * 10, 50, 255))
+  end end
+  s.cels[1].image = img
+  return s, img
+end
+for _, case in ipairs({
+  { direction = "up", length = "tiles", steps = 12, stepWidth = 4, w = 48, h = 24, top = 8 },
+  { direction = "down", length = "tiles", steps = 12, stepWidth = 4, w = 48, h = 28, top = 0 },
+  { direction = "both", length = "tiles", steps = 6, stepWidth = 4, w = 64, h = 18, top = 2 },
+  { direction = "both", length = "exact", steps = 6, stepWidth = 3, w = 36, h = 18, top = 2 },
+}) do
+  for _, masked in ipairs({ true, false }) do
+    case.rise, case.shape, case.clip, case.grow = 1, "straight", false, true
+    local opts = M.options(case)
+    local s, flat = rainbow()
+    if masked then s.selection = Selection(s.bounds) end
+    M.apply(s, s.layers[1], s.frames[1], s.bounds, masked and s.selection or nil, opts)
+    local name = case.direction .. " " .. case.length .. (masked and " masked" or "")
+    check(name, s.width == case.w and s.height == case.h,
+      ("canvas %d x %d, expected %d x %d"):format(s.width, s.height, case.w, case.h))
+    local got = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
+    local want = Image(case.w, case.h, ColorMode.RGB)
+    local o = M.columnOffsets(case.w, opts)
+    for x = 0, case.w - 1 do
+      for y = 4, 15 do
+        want:drawPixel(x, y + case.top - o[x], flat:getPixel(x % 16, y))
+      end
+    end
+    check(name, got:isEqual(want), "pixels differ")
+    s:close()
+  end
+end
+do
+  local s = rainbow()
+  local opts = M.options({ direction = "up", length = "tiles", steps = 8, stepWidth = 4, rise = 1 })
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil, opts)
+  check("no grow", s.width == 16 and s.height == 16, "canvas changed")
+  check("no grow", s.cels[1].bounds.width == 32, "pixels past the canvas were lost")
+  s:close()
+end
+
+-- Art already to the right is replaced; a slope shorter than the tile clears the rest.
+do
+  local s = flatSprite(48, 16, 2)
+  M.apply(s, s.layers[1], s.frames[1], Rectangle(0, 0, 16, 16), nil,
+    M.options({ direction = "down", length = "tiles", steps = 8, stepWidth = 4, rise = 1 }))
+  check("replace", column(s, 31) == 10 and column(s, 32) == 2, "wrong columns")
+  s:close()
+  s = flatSprite(16, 16, 8)
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
+    M.options({ direction = "up", length = "exact", steps = 2, stepWidth = 4, rise = 1 }))
+  check("short", column(s, 7) == 6 and column(s, 8) == nil, "wrong columns")
+  s:close()
+end
+
+-- Background layers stay the size of the canvas.
+for _, grow in ipairs({ true, false }) do
+  local s = flatSprite(16, 16, 0)
+  app.command.BackgroundFromLayer()
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
+    M.options({ direction = "up", length = "tiles", steps = 8, stepWidth = 4, rise = 1, grow = grow }))
+  check("background", s.layers[1].isBackground and s.width == (grow and 32 or 16)
+    and s.cels[1].bounds == s.bounds, "cel and canvas differ")
+  s:close()
+end
+
+-- A negative rise turns the slope over.
+local dip = M.options({ direction = "both", steps = 4, rise = -2 })
+check("dip", dip.both and dip.dir == -1 and dip.rise == 2, "expected a dip")
+
 -- Info text and wrapping.
 local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
-checkText("describe hill", M.describe(64, { steps = 4, rise = 1, dir = 1, both = true }),
-  "A straight hill across two tiles.\n4 steps, 8 px wide, up 1-4 px.")
+checkText("describe hill", M.describe(16,
+  { steps = 8, stepWidth = 4, rise = 1, dir = 1, both = true, length = "tiles" }),
+  "Straight hill: 4 tiles, 64 px wide.\n8 steps, 4 px wide, up 1-8 px.")
 checkText("describe curve", M.describe(16, { steps = 4, rise = 1, dir = -1, shape = "concave" }),
-  "A concave slope falling left to right.\n4 steps, 2-8 px wide, down 1-4 px.")
+  "Concave slope down: 16 px wide.\n4 steps, 2-8 px wide, down 1-4 px.")
 checkText("describe too many", M.describe(16, { steps = 9, rise = 1, dir = 1, both = true }),
   "That's more steps than there are columns (8 px).")
+check("too big", M.problem(16, { steps = 2000, stepWidth = 4, rise = 1, length = "exact" }), "no limit")
 checkText("wrap", table.concat(M.wrap("aa bb cc dddddddd\ne", 5, function(s) return #s end), "|"),
   "aa bb|cc|dddddddd|e")
 
 -- Saved settings: good values survive, bad ones fall back.
-local c = M.cleanSettings({ direction = "down", shape = "wavy", both = true, steps = -2, rise = 3.0 })
-check("settings", c.direction == "down" and c.shape == "straight" and c.both and c.steps == 4
-  and c.rise == 3 and c.clip == true, "bad cleanup")
+local c = M.cleanSettings({ version = 2, direction = "both", shape = "wavy", steps = -2, rise = -3.0,
+  clip = true })
+check("settings", c.direction == "both" and c.shape == "straight" and c.steps == 4
+  and c.rise == -3 and c.clip == true and c.length == "tiles", "bad cleanup")
+check("old settings", M.cleanSettings({ steps = 7, clip = true }).clip == false, "old clip kept")
 check("settings none", M.cleanSettings(nil).steps == 4, "defaults expected")
 
 if failures == 0 then print("All slope tests passed") else print(failures .. " failure(s)") end
