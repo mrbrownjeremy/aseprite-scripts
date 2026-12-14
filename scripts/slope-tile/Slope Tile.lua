@@ -10,7 +10,8 @@
 --     --script "Slope Tile.lua" --save-as sloped.png
 -- Params: direction (up|down|hill|valley), shape (straight|convex|concave),
 --         steepness (steep|medium|gentle|verygentle), length (in tiles),
---         clip (true|false), fill (true|false), grow (true|false), x, y, width, height.
+--         even (true|false), clip (true|false), fill (true|false), grow (true|false),
+--         x, y, width, height.
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
@@ -31,7 +32,7 @@ end
 -- then down, valleys down and then up.
 function M.options(p)
   return { tiles = p.length, run = M.RUNS[p.steepness], shape = p.shape,
-           clip = p.clip, fill = p.fill, grow = p.grow,
+           even = p.even, clip = p.clip, fill = p.fill, grow = p.grow,
            dir = (p.direction == "down" or p.direction == "valley") and -1 or 1,
            both = p.direction == "hill" or p.direction == "valley" }
 end
@@ -74,6 +75,66 @@ function M.columnOffsets(width, opts)
   local right = width - left
   for x = 0, right - 1 do offsets[left + x] = offsetAt(right - 1 - x, right) end
   return offsets
+end
+
+-- Whether the tile gets curved around the slope (see `curvedTile`) instead of
+-- just having its columns moved. Up to 1 in 4 the columns lose at most 3% of
+-- their thickness, so those slopes keep their plain, regular steps.
+function M.isCurved(opts)
+  local steepest = (opts.shape == "convex" or opts.shape == "concave") and 2 or 1
+  return opts.even and opts.run / steepest < 4 or false
+end
+
+-- Moving a column up or down keeps its height, so on steep ground the tile gets
+-- thin when measured across the slope. This curves the tile around the slope
+-- instead: how deep a pixel is in the tile is its distance from the slope's line,
+-- and which tile column it uses is how far along that line it is. So the ground
+-- is equally thick, and its texture equally dense, everywhere.
+--
+-- Returns a function giving the tile's column and depth for the middle of the pixel
+-- in column `x`, `y` rows below the flat ground's surface, or nil if it's above the
+-- slope or deeper than `maxDepth`. Both start at 0.
+local function curvedTile(width, tileW, opts, maxDepth)
+  -- The slope's line as points 1 px apart, with y growing downward.
+  local height = M.slopeHeight(width, opts)
+  local half = opts.both and width / 2 or width
+  local line, along = {}, { [0] = 0 }
+  for x = 0, width do
+    local t = x / half
+    if t > 1 then t = 2 - t end
+    line[x] = -height * progress(t, opts.dir, opts.shape) * opts.dir
+    if x > 0 then along[x] = along[x - 1] + math.sqrt(1 + (line[x] - line[x - 1]) ^ 2) end
+  end
+  -- A slope is longer than it is wide. Use a whole number of tiles along it, so
+  -- both ends match the tiles next to them.
+  local tiles = math.max(1, math.floor(along[width] / tileW + 0.5))
+  local scale = tiles * tileW / along[width]
+
+  return function(x, y)
+    local px, py = x + 0.5, y + 0.5
+    if py < (line[x] + line[x + 1]) / 2 then return end
+    -- The nearest point on the line, looking outward from the pixel's own column
+    -- until nothing further away can be nearer.
+    local best, at = math.huge, 0
+    local function try(i)
+      if i < 0 or i >= width then return end
+      local dy = line[i + 1] - line[i]
+      local t = ((px - i) + (py - line[i]) * dy) / (1 + dy * dy)
+      t = math.max(0, math.min(1, t))
+      local ex, ey = i + t - px, line[i] + t * dy - py
+      local d = ex * ex + ey * ey
+      if d < best then best, at = d, along[i] + t * (along[i + 1] - along[i]) end
+    end
+    try(x)
+    local r = 1
+    while r < width and (r - 0.5) * (r - 0.5) < best do
+      try(x - r)
+      try(x + r)
+      r = r + 1
+    end
+    local depth = math.floor(math.sqrt(best))
+    if depth < maxDepth then return math.floor(at * scale) % tileW, depth end
+  end
 end
 
 local MAX_SIZE = 4096
@@ -128,7 +189,7 @@ function M.wrap(text, maxWidth, measure)
 end
 
 M.DEFAULTS = { version = 3, direction = "up", shape = "straight", steepness = "gentle",
-               length = 1, clip = false, fill = false, grow = false }
+               length = 1, even = true, clip = false, fill = false, grow = false }
 
 -- Settings saved by version 2, which had a step width and a rise (negative to turn
 -- the slope over) instead of a steepness, and one direction for hills and valleys.
@@ -200,37 +261,74 @@ local function drawSlope(img, ox, oy, area, mask, opts, clear, isEmpty)
     tile[col], inMask[col] = pixels, inside
   end
 
+  local function put(x, ty, v, onlyEmpty)
+    local ix, iy = area.x + x - ox, ty - oy
+    if ix < 0 or ix >= img.width or iy < 0 or iy >= img.height then return end
+    if opts.clip and not inMask[x % area.width][ty] then return end
+    if onlyEmpty then
+      local old = img:getPixel(ix, iy)
+      if not isEmpty(old) and old ~= clear then return end
+    end
+    img:drawPixel(ix, iy, v)
+  end
+
   for x = 0, width - 1 do
     local ix = area.x + x - ox
-    local col = x % area.width
     if ix >= 0 and ix < img.width then
-      for _, p in ipairs(tile[col]) do
+      for _, p in ipairs(tile[x % area.width]) do
         local iy = p[1] - oy
         if iy >= 0 and iy < img.height then img:drawPixel(ix, iy, clear) end
       end
-      for _, p in ipairs(tile[col]) do
-        local ty = p[1] - offsets[x] -- image y grows downward
-        local iy = ty - oy
-        if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height
-          and not isEmpty(p[2]) then
-          img:drawPixel(ix, iy, p[2])
-        end
-      end
+    end
+  end
 
-      -- Carry the column's lowest pixel down to the slope's base, through
-      -- whatever is empty. A tile with nothing on its bottom row has no gap.
-      local last = tile[col][#tile[col]]
-      if opts.fill and last and not isEmpty(last[2]) then
-        local base = last[1]
-        if opts.dir == -1 and not opts.clip then base = base + M.slopeHeight(width, opts) end
-        for ty = last[1] - offsets[x] + 1, base do
-          local iy = ty - oy
-          if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height then
-            local v = img:getPixel(ix, iy)
-            if isEmpty(v) or v == clear then img:drawPixel(ix, iy, last[2]) end
-          end
+  -- The lowest row the slope can reach.
+  local base = bottom
+  if opts.dir == -1 and not opts.clip then base = base + M.slopeHeight(width, opts) end
+
+  if M.isCurved(opts) then
+    -- The slope's line follows the top of the tile's art.
+    local surface
+    local rows = {}
+    for col = 0, area.width - 1 do
+      rows[col] = {}
+      for _, p in ipairs(tile[col]) do
+        if not isEmpty(p[2]) then
+          rows[col][p[1]] = p[2]
+          surface = math.min(surface or p[1], p[1])
         end
       end
+    end
+    if not surface then return end
+    local find = curvedTile(width, area.width, opts, bottom - surface + 1)
+    for x = 0, width - 1 do
+      local last
+      local inside = false
+      for ty = surface - math.max(0, offsets[x]) - 1, base do
+        local col, depth
+        if not inside or inside == ty - 1 then col, depth = find(x, ty - surface) end
+        if col then
+          inside = ty
+          last = rows[col][surface + depth]
+          if last then put(x, ty, last) end
+        elseif inside and opts.fill and last then
+          put(x, ty, last, true)
+        end
+      end
+    end
+    return
+  end
+
+  for x = 0, width - 1 do
+    local pixels = tile[x % area.width]
+    for _, p in ipairs(pixels) do
+      if not isEmpty(p[2]) then put(x, p[1] - offsets[x], p[2]) end -- image y grows downward
+    end
+    -- Carry the column's lowest pixel down to the slope's base, through
+    -- whatever is empty. A tile with nothing on its bottom row has no gap.
+    local last = pixels[#pixels]
+    if opts.fill and last and not isEmpty(last[2]) then
+      for ty = last[1] - offsets[x] + 1, base do put(x, ty, last[2], true) end
     end
   end
 end
@@ -368,6 +466,7 @@ if not app.isUIAvailable then
     shape = p.shape or "straight",
     steepness = p.steepness or "gentle",
     length = tonumber(p.length or 1),
+    even = p.even == nil or truthy(p.even),
     clip = truthy(p.clip),
     fill = truthy(p.fill),
   }
@@ -480,6 +579,7 @@ local function readSettings()
     shape = shapeByName[d.shape],
     steepness = steepByName[d.steepness],
     length = math.floor(d.length or 0),
+    even = d.even,
     clip = d.clip,
     fill = d.fill,
     grow = d.grow,
@@ -549,6 +649,34 @@ local function paintText(ev)
   for i, line in ipairs(lines) do gc:fillText(line, 0, (i - 1) * lineH) end
 end
 
+-- Aseprite's number fields have no arrows, so these are drawn, with its own
+-- button art. `name` is "down" or "up".
+local arrowHeld
+
+local function arrowButton(name)
+  return {
+    id = name .. "Arrow", width = 18, height = 16, hexpand = false, vexpand = false,
+    onpaint = function(ev)
+      local gc, held = ev.context, arrowHeld == name
+      gc:drawThemeRect(held and "buttonset_item_pushed" or "buttonset_item_normal",
+        Rectangle(0, 0, gc.width, gc.height))
+      gc:drawThemeImage("combobox_arrow_" .. name .. (held and "_selected" or ""),
+        Point((gc.width - 9) // 2, (gc.height - 8) // 2 - 1))
+    end,
+    onmousedown = function(ev)
+      if ev.button ~= MouseButton.LEFT then return end
+      arrowHeld = name
+      local length = math.floor(dlg.data.length or 0) + (name == "up" and 1 or -1)
+      dlg:modify{ id = "length", text = tostring(math.max(1, length)) }
+      refresh()
+    end,
+    onmouseup = function()
+      arrowHeld = nil
+      dlg:repaint()
+    end,
+  }
+end
+
 dlg
   :label{ label = "Tile", text = area.width .. " x " .. area.height .. " px" }
   :separator{ text = "Slope" }
@@ -564,6 +692,10 @@ dlg
              options = steepOptions, onchange = refresh }
   :number{ id = "length", label = "Length (tiles)", text = tostring(settings.length),
            decimals = 0, onchange = refresh }
+  :canvas(arrowButton("down"))
+  :canvas(arrowButton("up"))
+  :check{ id = "even", label = "Thickness", text = "Keep even on steep slopes",
+          selected = settings.even, onclick = refresh }
   :separator{ text = "Edges" }
   :check{ id = "clip", label = "Pixels", text = "Keep inside selection height",
           selected = settings.clip, onclick = refresh }

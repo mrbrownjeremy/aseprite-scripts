@@ -2,6 +2,13 @@
 
 ## 2026-12-14
 
+### Added
+
+- Slope Tile keeps the ground equally thick on steep slopes by curving the tile around the
+  slope (on by default). Turn off "Keep even on steep slopes", or pass `even=false`, for the
+  plain moved columns.
+- Slope Tile: arrows under Length to make the slope a tile longer or shorter.
+
 ### Changed
 
 - Slope Tile is simpler: pick the kind of slope (direction, shape and one of four

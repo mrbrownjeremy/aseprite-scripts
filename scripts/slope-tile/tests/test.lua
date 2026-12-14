@@ -170,7 +170,7 @@ for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
     local img = Image(16, 10, mode)
     for y = 0, 9 do for x = 0, 15 do img:drawPixel(x, y, value) end end
     s:newCel(s.layers[1], 1, img, Point(0, 10))
-    local opts = { run = 4, dir = 1, shape = "convex", clip = clip }
+    local opts = { run = 4, dir = 1, shape = "convex", clip = clip, even = true }
     local area = Rectangle(0, 8, 16, 12)
     local base = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
     local shown = M.preview(base, s.bounds, s.layers[1], area, nil, opts)
@@ -286,6 +286,76 @@ do
   s:close()
 end
 
+-- Even thickness: a band `T` px thick stays that thick across the slope, where moving
+-- columns alone would leave it thinner the steeper it gets.
+local BAND, BODY = app.pixelColor.rgba(200, 100, 50, 255), app.pixelColor.rgba(20, 30, 60, 255)
+local function banded(opts, T)
+  local s = Sprite(16, 24, ColorMode.RGB)
+  local img = Image(16, 24, ColorMode.RGB)
+  for y = 4, 23 do for x = 0, 15 do img:drawPixel(x, y, y < 4 + T and BAND or BODY) end end
+  s.cels[1].image = img
+  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil, opts)
+  local out = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
+  s:close()
+  return out
+end
+local function bandHeight(img, x)
+  local n = 0
+  for y = 0, img.height - 1 do if img:getPixel(x, y) == BAND then n = n + 1 end end
+  return n
+end
+for _, direction in ipairs({ "up", "down" }) do
+  for _, even in ipairs({ true, false }) do
+    local img = banded(M.options({ direction = direction, shape = "straight", steepness = "steep",
+      length = 4, fill = true, grow = true, even = even }), 8)
+    -- 8 px across a 45 degree slope is 8 * sqrt(2) = 11.3 px straight down.
+    for x = 16, 47 do
+      local n = bandHeight(img, x)
+      check("even " .. direction, even and (n == 11 or n == 12) or n == 8,
+        ("even=%s x=%d band is %d px tall"):format(tostring(even), x, n))
+    end
+  end
+end
+
+-- Curving the tile leaves no holes, keeps hills the same size, and starts and
+-- ends as deep as the flat tile beside it.
+for _, direction in ipairs({ "up", "down", "hill", "valley" }) do
+  for _, shape in ipairs(M.SHAPES) do
+    for _, length in ipairs({ 1, 3, 6 }) do
+      local picked = { direction = direction, shape = shape, steepness = "steep", length = length,
+        fill = true, grow = true, even = true }
+      local name = ("curved %s %s %d"):format(shape, direction, length)
+      local img = banded(M.options(picked), 8)
+      picked.even = false
+      local plain = banded(M.options(picked), 8)
+      check(name, img.width == plain.width and math.abs(img.height - plain.height) <= 1,
+        ("%d x %d, moved columns give %d x %d"):format(img.width, img.height, plain.width, plain.height))
+      for x = 0, img.width - 1 do
+        local started, holes = false, 0
+        for y = 0, img.height - 1 do
+          local solid = app.pixelColor.rgbaA(img:getPixel(x, y)) > 0
+          if started and not solid then holes = holes + 1 end
+          started = started or solid
+        end
+        check(name, started and holes == 0, ("x=%d has %d holes"):format(x, holes))
+      end
+    end
+  end
+end
+do
+  local img = banded(M.options({ direction = "hill", shape = "convex", steepness = "steep",
+    length = 6, fill = true, grow = true, even = true }), 8)
+  check("curved ends", math.abs(bandHeight(img, 0) - 8) <= 1
+    and math.abs(bandHeight(img, img.width - 1) - 8) <= 1, "doesn't meet the flat tile")
+end
+
+-- Slopes up to 1 in 4 are nearly even already, so they keep their plain steps.
+check("plain gentle", not M.isCurved({ even = true, run = 4, shape = "straight" })
+  and not M.isCurved({ even = true, run = 8, shape = "convex" })
+  and M.isCurved({ even = true, run = 4, shape = "convex" })
+  and M.isCurved({ even = true, run = 2, shape = "straight" })
+  and not M.isCurved({ run = 1, shape = "convex" }), "wrong slopes curved")
+
 -- The fill leaves existing art below alone.
 do
   local s = flatSprite(16, 32, 0)
@@ -332,6 +402,6 @@ check("settings none", M.cleanSettings(nil).steepness == "gentle", "defaults exp
 c = M.cleanSettings({ version = 2, direction = "both", shape = "convex", length = "tiles", steps = 12,
   stepWidth = 2, rise = -1, clip = false, fill = true, grow = true })
 check("old settings", c.version == 3 and c.direction == "valley" and c.shape == "convex"
-  and c.steepness == "medium" and c.length == 1 and c.fill and c.grow, "not carried over")
+  and c.steepness == "medium" and c.even and c.length == 1 and c.fill and c.grow, "not carried over")
 
 if failures == 0 then print("All slope tests passed") else print(failures .. " failure(s)") end
