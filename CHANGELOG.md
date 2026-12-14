@@ -7,6 +7,9 @@
 - Slope Tile keeps the ground equally thick on steep slopes by curving the tile around the
   slope (on by default). Turn off "Keep even on steep slopes", or pass `even=false`, for the
   plain moved columns.
+- Slope Tile: "All to New File" opens a new file with every kind of slope (48 of them) made
+  from the selected tile, at the length you picked, and leaves your sprite alone. From the
+  command line, use `sheet=options.png`.
 - Slope Tile: arrows under Length to make the slope a tile longer or shorter.
 
 ### Changed

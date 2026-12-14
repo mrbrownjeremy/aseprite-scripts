@@ -14,3 +14,8 @@ tmp=$(mktemp -d)
 "$ASEPRITE" -b "$tmp/flat.png" --script-param length=3 --script-param direction=hill \
   --script "$here/../Slope Tile.lua" --save-as "$tmp/sloped.png" >/dev/null
 [[ -s "$tmp/sloped.png" ]] && echo "CLI round trip wrote $tmp/sloped.png"
+
+# The same tile, as a sheet of every kind of slope.
+"$ASEPRITE" -b "$tmp/flat.png" --script-param length=3 --script-param sheet="$tmp/sheet.png" \
+  --script "$here/../Slope Tile.lua"
+[[ -s "$tmp/sheet.png" ]] && echo "CLI sheet wrote $tmp/sheet.png"

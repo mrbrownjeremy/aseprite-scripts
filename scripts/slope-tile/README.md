@@ -30,7 +30,21 @@ tile's rows. The dialog says so when there's art in the way.
 The dialog previews the result with your own pixels as you change options, along with its
 size.
 
-The options you last pressed OK with come back next time. To keep them after Aseprite
+### All to New File
+
+Press **All to New File** instead of OK to see everything at once. It leaves your sprite
+alone and opens a new, unsaved file with a copy of the flat tile and all 48 slopes made from
+it: every direction, shape and steepness.
+
+- The length, Keep even, Keep inside and Fill settings from the dialog apply to all of them.
+  Direction, Shape, Steepness and Grow are ignored.
+- Each steepness has two rows, steepest first: three ups and three downs, then three hills
+  and three valleys. Each three are straight, convex, concave.
+- Slopes are one tile apart and stand on the tile grid.
+- Saving suggests `<your file>-slopes.aseprite`, next to the original.
+- The sheet can be up to 4096 px wide. For a 16 px tile that's a length of 41.
+
+The options you last pressed OK or All to New File with come back next time. To keep them after Aseprite
 quits, the script saves `slope-tile.json` in Aseprite's settings folder, and Aseprite asks
 permission for that. Tick "Give full trust to this script" to be asked only once. If you
 refuse, the options last until you quit.
@@ -55,6 +69,13 @@ Params: `direction` (`up`/`down`/`hill`/`valley`), `shape` (`straight`/`convex`/
 default 1), `even` (`true`/`false`, default `true`: even thickness), `clip` (`true`/`false`, default `false`: keep inside the height), `fill`
 (`true`/`false`, default `false`), `grow` (`true`/`false`, default `true`), `x`, `y`,
 `width`, `height`.
+
+Add `sheet=options.png` to write all 48 slopes to that file instead (`direction`, `shape`,
+`steepness` and `grow` are then ignored):
+
+```bash
+aseprite -b flat.png --script-param length=4 --script-param sheet=options.png --script "Slope Tile.lua"
+```
 
 ## Tests
 

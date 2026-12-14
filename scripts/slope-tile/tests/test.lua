@@ -380,6 +380,72 @@ for _, grow in ipairs({ true, false }) do
   s:close()
 end
 
+-- The sheet: every kind of slope once, on its own patch, looking just like the slope
+-- made one at a time, in the sprite's own color mode, with the sprite left alone.
+for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
+  for _, clip in ipairs({ false, true }) do
+    local name = "sheet mode " .. mode .. (clip and " clip" or "")
+    local s = Sprite(24, 20, mode)
+    if mode == ColorMode.INDEXED then s.transparentColor = 3 end
+    local tile = Image(24, 20, mode)
+    tile:clear(mode == ColorMode.INDEXED and 3 or 0)
+    local colors = mode == ColorMode.RGB and { SOLID, app.pixelColor.rgba(9, 9, 9, 255) }
+      or mode == ColorMode.GRAY and { app.pixelColor.graya(90, 255), app.pixelColor.graya(9, 255) }
+      or { 0, 5 }
+    for y = 7, 19 do
+      for x = 0, 23 do tile:drawPixel(x, y, colors[(x * y) % 3 == 0 and 2 or 1]) end
+    end
+    s.cels[1].image = tile
+    local before = s.cels[1].image:clone()
+    local area = Rectangle(4, 4, 16, 16)
+    local settings = { length = 3, even = true, clip = clip, fill = true }
+    local sheet = M.makeSheet(s, s.layers[1], s.frames[1], area, Selection(area), settings)
+    local layout = M.sheetLayout(16, 16, settings)
+    check(name, #layout.slopes == 48, "expected 48 slopes, got " .. #layout.slopes)
+    check(name, sheet.colorMode == mode and sheet.width == layout.width
+      and sheet.height == layout.height, "wrong mode or size")
+    check(name, mode ~= ColorMode.INDEXED or sheet.transparentColor == 3, "transparent color lost")
+    check(name, s.cels[1].image:isEqual(before) and s.width == 24, "changed the sprite")
+    local seen, patches = {}, {}
+    for _, slope in ipairs(layout.slopes) do
+      local kind = slope.direction .. " " .. slope.shape .. " " .. slope.steepness
+      check(name, not seen[kind], kind .. " is there twice")
+      seen[kind] = true
+      local rect = M.footprint(slope.area, slope.opts)
+      check(name, sheet.bounds:contains(rect), kind .. " runs off the sheet")
+      for _, other in ipairs(patches) do
+        check(name, not rect:intersects(other), kind .. " overlaps another")
+      end
+      patches[#patches + 1] = rect
+      local from = M.footprint(area, slope.opts)
+      local alone = M.preview(M.rgbCopy(s, s.layers[1], s.frames[1], from), from, s.layers[1],
+        area, nil, slope.opts)
+      local got = M.rgbCopy(sheet, sheet.layers[1], sheet.frames[1], rect)
+      check(name, got:isEqual(alone), kind .. " differs from the single slope")
+    end
+    sheet:close()
+    s:close()
+  end
+end
+
+-- An indexed background can use the transparent color as a normal one.
+do
+  local s = Sprite(16, 16, ColorMode.INDEXED)
+  app.command.BackgroundFromLayer()
+  s.cels[1].image:clear(0)
+  local sheet = M.makeSheet(s, s.layers[1], s.frames[1], s.bounds, nil,
+    { length = 1, even = true, clip = false, fill = false })
+  local v = sheet.cels[1].image:getPixel(16, 16)
+  check("sheet background", sheet.colorMode == ColorMode.RGB and app.pixelColor.rgbaA(v) == 255,
+    "the tile came out see-through")
+  sheet:close()
+  s:close()
+end
+
+check("sheet limit", not M.sheetProblem(16, { length = 41 })
+  and M.sheetProblem(16, { length = 42 }):find("41 tiles", 1, true)
+  and M.sheetProblem(16, { length = 0 }) and M.sheetProblem(2000, { length = 1 }), "wrong limit")
+
 -- Info text and wrapping.
 local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
 checkText("describe hill", M.describe(16,

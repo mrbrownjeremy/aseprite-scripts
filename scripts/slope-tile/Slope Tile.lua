@@ -12,6 +12,8 @@
 --         steepness (steep|medium|gentle|verygentle), length (in tiles),
 --         even (true|false), clip (true|false), fill (true|false), grow (true|false),
 --         x, y, width, height.
+-- With sheet=options.png, every kind of slope is drawn in that new file instead,
+-- at the given length, and the sprite is left alone.
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
@@ -431,6 +433,120 @@ function M.pastCanvas(sprite, layer, frame, area, mask, opts, img)
   if past.left + past.top + past.right + past.bottom > 0 then return past end
 end
 
+------------------------------------------------------------------------------
+-- Sheet of options
+------------------------------------------------------------------------------
+-- Every direction, shape and steepness at one length. Each steepness gets two rows,
+-- steepest first: up and down slopes, then hills and valleys, which are half as tall.
+local SHEET_ROWS = { { "up", "down" }, { "hill", "valley" } }
+local SHEET_COLUMNS = #SHEET_ROWS[1] * #M.SHAPES
+
+local function sheetWidth(tileW, length) return (SHEET_COLUMNS * (length + 1) + 1) * tileW end
+
+-- Why there can't be a sheet for this tile and these settings, or nil if there can.
+function M.sheetProblem(tileW, settings)
+  if settings.length < 1 then return "Length must be 1 or more." end
+  if sheetWidth(tileW, settings.length) > MAX_SIZE then
+    local longest = (MAX_SIZE // tileW - 1) // SHEET_COLUMNS - 1
+    if longest < 1 then return "That tile is too wide for a sheet." end
+    return ("That's too long for a sheet. The longest that fits is %d %s."):format(
+      longest, longest == 1 and "tile" or "tiles")
+  end
+end
+
+-- Where everything goes on the sheet: its width and height, and a list of slopes, each
+-- with its options and the `area` its tile starts from. Everything is one tile apart,
+-- below a copy of the flat tile. `settings` gives the length, even, clip and fill.
+function M.sheetLayout(tileW, tileH, settings)
+  local slopes, y = {}, 3 * tileH
+  for _, steepness in ipairs(M.STEEPNESS) do
+    for _, directions in ipairs(SHEET_ROWS) do
+      local x, rowH = tileW, 0
+      local row = {}
+      for _, direction in ipairs(directions) do
+        for _, shape in ipairs(M.SHAPES) do
+          local opts = M.options{ direction = direction, shape = shape, steepness = steepness,
+            length = settings.length, even = settings.even, clip = settings.clip,
+            fill = settings.fill }
+          local h = M.footprint(Rectangle(0, 0, tileW, tileH), opts).height
+          rowH = math.max(rowH, math.ceil(h / tileH) * tileH)
+          row[#row + 1] = { direction = direction, shape = shape, steepness = steepness,
+                            opts = opts, x = x, height = h }
+          x = x + (settings.length + 1) * tileW
+        end
+      end
+      -- A row's slopes all stand on the same line, which is on the tile grid.
+      for _, slope in ipairs(row) do
+        local top = y + rowH - slope.height
+        if slope.opts.dir == 1 then top = y + rowH - tileH end
+        slope.area = Rectangle(slope.x, top, tileW, tileH)
+        slopes[#slopes + 1] = slope
+      end
+      y = y + rowH + tileH
+    end
+  end
+  return { width = sheetWidth(tileW, settings.length), height = y, slopes = slopes }
+end
+
+-- Make a new sprite with every kind of slope, from the tile in `area`. The sprite the
+-- tile comes from isn't changed. Returns the new sprite, which isn't saved yet.
+function M.makeSheet(sprite, layer, frame, area, mask, settings)
+  -- The sheet has the same colors as the sprite. The one exception is an indexed
+  -- background, where the transparent color can be in use as a normal one.
+  local mode = sprite.colorMode
+  local toRgb = layer.isBackground and mode == ColorMode.INDEXED
+  if toRgb then mode = ColorMode.RGB end
+  local empty = mode == ColorMode.INDEXED and sprite.transparentColor or 0
+
+  local tile = Image(area.width, area.height, mode)
+  tile:clear(empty)
+  local cel = layer:cel(frame)
+  local rgb = toRgb and M.rgbCopy(sprite, layer, frame, area)
+  for y = 0, area.height - 1 do
+    for x = 0, area.width - 1 do
+      if cel and (not mask or mask:contains(area.x + x, area.y + y)) then
+        local ix, iy = area.x + x - cel.position.x, area.y + y - cel.position.y
+        if rgb then
+          tile:drawPixel(x, y, rgb:getPixel(x, y))
+        elseif ix >= 0 and iy >= 0 and ix < cel.image.width and iy < cel.image.height then
+          tile:drawPixel(x, y, cel.image:getPixel(ix, iy))
+        end
+      end
+    end
+  end
+
+  local function isEmpty(v)
+    if mode == ColorMode.RGB then return app.pixelColor.rgbaA(v) == 0
+    elseif mode == ColorMode.GRAY then return app.pixelColor.grayaA(v) == 0 end
+    return v == empty
+  end
+  local layout = M.sheetLayout(area.width, area.height, settings)
+  local img = Image(layout.width, layout.height, mode)
+  img:clear(empty)
+  local function putTile(x, y)
+    for it in tile:pixels() do img:drawPixel(x + it.x, y + it.y, it()) end
+  end
+  putTile(area.width, area.height)
+  for _, slope in ipairs(layout.slopes) do
+    putTile(slope.area.x, slope.area.y)
+    drawSlope(img, 0, 0, slope.area, nil, slope.opts, empty, isEmpty)
+  end
+
+  local palette, colorSpace, transparent = sprite.palettes[1], sprite.colorSpace, sprite.transparentColor
+  local folder, title = app.fs.filePath(sprite.filename), app.fs.fileTitle(sprite.filename)
+  local sheet = Sprite(layout.width, layout.height, mode)
+  app.transaction("Slope Tile Sheet", function()
+    sheet.filename = app.fs.joinPath(folder, title .. "-slopes.aseprite")
+    sheet:assignColorSpace(colorSpace)
+    sheet:setPalette(palette)
+    if mode == ColorMode.INDEXED then sheet.transparentColor = transparent end
+    sheet.gridBounds = Rectangle(0, 0, area.width, area.height)
+    sheet.layers[1].name = "Slopes"
+    sheet:newCel(sheet.layers[1], 1, img, Point(0, 0))
+  end)
+  return sheet
+end
+
 -- Loaded by the tests: hand back the functions without running anything.
 if SLOPE_TILE_AS_LIBRARY then return M end
 
@@ -483,6 +599,14 @@ if not app.isUIAvailable then
     return
   end
   picked.length = math.floor(picked.length)
+  if p.sheet then
+    local problem = M.sheetProblem(area.width, picked)
+    if problem then print("Slope Tile: " .. problem) return end
+    local sheet = M.makeSheet(sprite, layer, app.frame, area, nil, picked)
+    sheet:saveCopyAs(p.sheet)
+    sheet:close()
+    return
+  end
   local opts = M.options(picked)
   local problem = M.problem(area.width, opts)
   if problem then print("Slope Tile: " .. problem) return end
@@ -711,14 +835,26 @@ dlg
   :canvas{ id = "info", width = CANVAS_W, height = TEXT_H, vexpand = false, onpaint = paintText }
   :endtabs{ id = "tabs" } -- draws a line of its own
   :button{ id = "ok", text = "OK", focus = true }
+  :button{ id = "sheet", text = "All to New File" }
   :button{ id = "cancel", text = "Cancel" }
 
 refresh()
 dlg:show()
 
-if not dlg.data.ok then return end
+if not dlg.data.ok and not dlg.data.sheet then return end
 
 local picked = readSettings()
+if dlg.data.sheet then
+  local problem = M.sheetProblem(area.width, picked)
+  if problem then return app.alert{ title = "Slope Tile", text = problem } end
+  local sheet = M.makeSheet(sprite, layer, frame, area, sel, picked)
+  -- The new tab only picks up the sheet's name when the active sprite changes.
+  app.sprite = sprite
+  app.sprite = sheet
+  app.refresh()
+  return saveSettings(picked, settings)
+end
+
 local opts = M.options(picked)
 local problem = M.problem(area.width, opts)
 if problem then return app.alert{ title = "Slope Tile", text = problem } end
