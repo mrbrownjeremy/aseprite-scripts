@@ -11,6 +11,6 @@ echo "$out"
 # CLI round trip: make a flat 16x16 tile, slope it from the command line.
 tmp=$(mktemp -d)
 "$ASEPRITE" -b --script-param out="$tmp/flat.png" --script "$here/make-flat.lua" >/dev/null
-"$ASEPRITE" -b "$tmp/flat.png" --script-param steps=4 --script-param direction=up \
+"$ASEPRITE" -b "$tmp/flat.png" --script-param length=3 --script-param direction=hill \
   --script "$here/../Slope Tile.lua" --save-as "$tmp/sloped.png" >/dev/null
 [[ -s "$tmp/sloped.png" ]] && echo "CLI round trip wrote $tmp/sloped.png"

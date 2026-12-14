@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-14
+
+### Changed
+
+- Slope Tile is simpler: pick the kind of slope (direction, shape and one of four
+  steepnesses), then one number, its length in tiles. A longer slope continues at the same
+  steepness instead of being stretched.
+- Slope Tile's directions are Up, Down, Hill and Valley. Hill replaces Both, and Valley
+  replaces Both with a negative rise. Length counts the whole hill or valley, not one side.
+- Slope Tile's preview uses the full width of the dialog.
+- From the command line, Slope Tile takes `steepness` and `length` (in tiles), and grows the
+  canvas unless `grow=false`.
+
+### Removed
+
+- Slope Tile's Steps, Step width and Rise per step settings, the Exact steps and Fit the
+  selection lengths (a length of 1 fits the selection), and the matching command-line
+  parameters.
+
 ## 2026-12-13
 
 ### Added

@@ -1,16 +1,15 @@
 -- Slope Tile
--- Builds a slope out of one flat terrain tile. The tile is repeated to the right
--- for as long as the slope needs, cut into vertical strips ("steps"), and each
--- strip moves 1 px further than the last. Slopes can go up, down or both (a
--- hill), and be straight, convex (bulges up) or concave (dips in).
+-- Builds a slope out of one flat terrain tile. Pick a kind of slope (direction,
+-- shape and steepness) and how many tiles long it should be. The tile is
+-- repeated to the right and its columns are moved up or down in 1 px steps.
 --
 -- Use: select one flat tile, run File > Scripts > Slope Tile, pick the options, OK.
 --
 -- From the command line (whole sprite, or a region):
---   aseprite -b flat.png --script-param steps=8 --script-param direction=both \
---     --script-param length=tiles --script "Slope Tile.lua" --save-as sloped.png
--- Params: steps, stepwidth, rise, direction (up|down|both),
---         shape (straight|convex|concave), length (fit|tiles|exact),
+--   aseprite -b flat.png --script-param direction=hill --script-param length=4 \
+--     --script "Slope Tile.lua" --save-as sloped.png
+-- Params: direction (up|down|hill|valley), shape (straight|convex|concave),
+--         steepness (steep|medium|gentle|verygentle), length (in tiles),
 --         clip (true|false), fill (true|false), grow (true|false), x, y, width, height.
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
@@ -18,32 +17,31 @@
 local M = {}
 
 M.SHAPES = { "straight", "convex", "concave" }
-M.DIRECTIONS = { "up", "down", "both" }
--- How long the slope is: whole tiles, exactly steps x step width, or squeezed
--- into the selection.
-M.LENGTHS = { "tiles", "exact", "fit" }
+M.DIRECTIONS = { "up", "down", "hill", "valley" }
+M.STEEPNESS = { "steep", "medium", "gentle", "verygentle" }
+-- How many px across for each px up or down, on average.
+M.RUNS = { steep = 1, medium = 2, gentle = 4, verygentle = 8 }
 
 local function oneOf(v, list)
   for _, s in ipairs(list) do if s == v then return true end end
   return false
 end
 
--- The options the functions below take, from what the user picks. "both" goes up
--- then down. A negative rise turns any direction over, so "both" makes a dip.
+-- The options the functions below take, from what the user picks. Hills go up and
+-- then down, valleys down and then up.
 function M.options(p)
-  local opts = { steps = p.steps, stepWidth = p.stepWidth, rise = p.rise, shape = p.shape,
-                 length = p.length, clip = p.clip, fill = p.fill, grow = p.grow,
-                 dir = p.direction == "down" and -1 or 1, both = p.direction == "both" }
-  if opts.rise < 0 then opts.rise, opts.dir = -opts.rise, -opts.dir end
-  return opts
+  return { tiles = p.length, run = M.RUNS[p.steepness], shape = p.shape,
+           clip = p.clip, fill = p.fill, grow = p.grow,
+           dir = (p.direction == "down" or p.direction == "valley") and -1 or 1,
+           both = p.direction == "hill" or p.direction == "valley" }
 end
 
 -- Width in px of the slope made from a tile `tileW` px wide.
-function M.slopeWidth(tileW, opts)
-  if not opts.length or opts.length == "fit" then return tileW end
-  local w = opts.steps * opts.stepWidth
-  if opts.length == "tiles" then w = math.ceil(w / tileW) * tileW end
-  return opts.both and 2 * w or w
+function M.slopeWidth(tileW, opts) return (opts.tiles or 1) * tileW end
+
+-- How many px a slope `width` px wide moves in total, in 1 px steps.
+function M.slopeHeight(width, opts)
+  return math.max(1, (opts.both and width // 2 or width) // opts.run)
 end
 
 -- How much of the full move is done at `t` (0-1) across the tile. Convex ground
@@ -62,14 +60,14 @@ end
 -- equal width (to within 1 px); curves have narrow steps where they're steep and
 -- wide ones where they're gentle. With `both`, the slope is two halves: the
 -- first slopes in `dir`, the second is its mirror image so they meet at a peak
--- (up) or a dip (down).
+-- (up) or a low point (down).
 function M.columnOffsets(width, opts)
-  local offsets = {}
+  local offsets, steps = {}, M.slopeHeight(width, opts)
   local function offsetAt(x, w)
     local t = (x + 0.5) / w
     -- The tiny nudge keeps rounding errors from bumping an exact step up by one.
-    local n = math.ceil(opts.steps * progress(t, opts.dir, opts.shape) - 1e-9)
-    return math.max(1, n) * opts.rise * opts.dir
+    local n = math.ceil(steps * progress(t, opts.dir, opts.shape) - 1e-9)
+    return math.max(1, n) * opts.dir
   end
   local left = opts.both and width // 2 or width
   for x = 0, left - 1 do offsets[x] = offsetAt(x, left) end
@@ -82,63 +80,31 @@ local MAX_SIZE = 4096
 
 -- What's wrong with the options for a tile this wide, or nil if they're fine.
 function M.problem(tileW, opts)
-  if opts.steps < 1 then return "Steps must be 1 or more." end
-  if opts.rise < 1 then return "Rise can't be 0." end
-  if opts.length == "tiles" or opts.length == "exact" then
-    if opts.stepWidth < 1 then return "Step width must be 1 or more." end
-  else
-    local w = opts.both and tileW // 2 or tileW
-    if opts.steps > w then
-      return "That's more steps than there are columns (" .. w .. " px)."
-    end
-  end
-  if M.slopeWidth(tileW, opts) > MAX_SIZE or opts.steps * opts.rise > MAX_SIZE then
-    return "That slope is too big. The limit is " .. MAX_SIZE .. " px."
+  if opts.tiles < 1 then return "Length must be 1 or more." end
+  if M.slopeWidth(tileW, opts) > MAX_SIZE then
+    return "That slope is too long. The limit is " .. MAX_SIZE .. " px."
   end
 end
 
 -- Everything the slope can touch, in sprite coordinates: the tile itself, the
 -- tiles added to its right, and the rows strips move into.
 function M.footprint(area, opts)
-  local move = opts.clip and 0 or opts.steps * opts.rise
-  return Rectangle(area.x, area.y - (opts.dir == 1 and move or 0),
-    math.max(area.width, M.slopeWidth(area.width, opts)), area.height + move)
+  local width = M.slopeWidth(area.width, opts)
+  local move = opts.clip and 0 or M.slopeHeight(width, opts)
+  return Rectangle(area.x, area.y - (opts.dir == 1 and move or 0), width, area.height + move)
 end
 
--- What the options will do, in two or three short lines.
+-- What the options will do, in two short lines.
 function M.describe(tileW, opts)
   local problem = M.problem(tileW, opts)
   if problem then return problem end
-
-  local width = M.slopeWidth(tileW, opts)
-  local offsets = M.columnOffsets(width, opts)
-  local w = opts.both and width // 2 or width
-  local count, minW, maxW, start = 0, math.huge, 0, 0
-  local low, high = math.huge, 0
-  for x = 0, w - 1 do
-    local move = math.abs(offsets[x])
-    low, high = math.min(low, move), math.max(high, move)
-    if x == w - 1 or offsets[x + 1] ~= offsets[x] then
-      local run = x - start + 1
-      count, minW, maxW, start = count + 1, math.min(minW, run), math.max(maxW, run), x + 1
-    end
-  end
-
-  local up = opts.dir == 1
+  local width, up = M.slopeWidth(tileW, opts), opts.dir == 1
   local shape = opts.shape or "straight"
-  local kind = opts.both and (up and "hill" or "dip") or (up and "slope up" or "slope down")
-  local size = width .. " px wide"
-  if opts.length == "tiles" then
-    local tiles = width // tileW
-    size = tiles .. (tiles == 1 and " tile, " or " tiles, ") .. width .. " px"
-  end
-  local widths = minW == maxW and minW or (minW .. "-" .. maxW)
-  local text = ("%s %s: %s.\n%d %s, %s px wide, %s %s px."):format(
-    shape:sub(1, 1):upper() .. shape:sub(2), kind, size,
-    count, count == 1 and "step" or "steps", widths,
-    up and "up" or "down", low == high and low or (low .. "-" .. high))
-  if count < opts.steps then text = text .. "\nSteep parts skip steps." end
-  return text
+  local kind = opts.both and (up and "hill" or "valley") or (up and "slope up" or "slope down")
+  return ("%s %s: %d %s, %d px.\n%s %d px."):format(
+    shape:sub(1, 1):upper() .. shape:sub(2), kind,
+    opts.tiles, opts.tiles == 1 and "tile" or "tiles", width,
+    up and "Rises" or "Drops", M.slopeHeight(width, opts))
 end
 
 -- Break `text` into lines no wider than `maxWidth`, keeping its own line breaks.
@@ -161,28 +127,36 @@ function M.wrap(text, maxWidth, measure)
   return lines
 end
 
-M.DEFAULTS = { version = 2, direction = "up", shape = "straight", length = "tiles",
-               steps = 4, stepWidth = 4, rise = 1, clip = false, fill = false, grow = false }
+M.DEFAULTS = { version = 3, direction = "up", shape = "straight", steepness = "gentle",
+               length = 1, clip = false, fill = false, grow = false }
+
+-- Settings saved by version 2, which had a step width and a rise (negative to turn
+-- the slope over) instead of a steepness, and one direction for hills and valleys.
+local function fromVersion2(old)
+  local s = {}
+  for k in pairs(M.DEFAULTS) do s[k] = old[k] end
+  local turned = type(old.rise) == "number" and old.rise < 0
+  if old.direction == "both" then s.direction = turned and "valley" or "hill" end
+  local w = type(old.stepWidth) == "number" and old.stepWidth or 4
+  s.steepness = w < 2 and "steep" or w < 4 and "medium" or w < 8 and "gentle" or "verygentle"
+  return s
+end
 
 -- Saved settings with anything missing or unusable replaced by its default.
 function M.cleanSettings(saved)
+  if saved and saved.version == 2 then saved = fromVersion2(saved) end
   local s = {}
-  -- Settings from before version 2 worked on two selected tiles and kept pixels
-  -- inside the selection by default, so only the basics carry over.
-  local current = saved and saved.version == M.DEFAULTS.version
   for k, default in pairs(M.DEFAULTS) do
     local v = saved and saved[k]
-    if type(v) ~= type(default) or (k == "clip" and not current) then v = default end
+    if type(v) ~= type(default) then v = default end
     s[k] = v
   end
   s.version = M.DEFAULTS.version
   if not oneOf(s.direction, M.DIRECTIONS) then s.direction = M.DEFAULTS.direction end
   if not oneOf(s.shape, M.SHAPES) then s.shape = M.DEFAULTS.shape end
-  if not oneOf(s.length, M.LENGTHS) then s.length = M.DEFAULTS.length end
-  for _, k in ipairs({ "steps", "stepWidth", "rise" }) do
-    s[k] = math.floor(s[k])
-    if s[k] == 0 or (s[k] < 0 and k ~= "rise") then s[k] = M.DEFAULTS[k] end
-  end
+  if not oneOf(s.steepness, M.STEEPNESS) then s.steepness = M.DEFAULTS.steepness end
+  s.length = math.floor(s.length)
+  if s.length < 1 then s.length = M.DEFAULTS.length end
   return s
 end
 
@@ -226,8 +200,7 @@ local function drawSlope(img, ox, oy, area, mask, opts, clear, isEmpty)
     tile[col], inMask[col] = pixels, inside
   end
 
-  -- Past the end of a slope shorter than the tile, what's left of it is cleared.
-  for x = 0, math.max(width, area.width) - 1 do
+  for x = 0, width - 1 do
     local ix = area.x + x - ox
     local col = x % area.width
     if ix >= 0 and ix < img.width then
@@ -235,28 +208,26 @@ local function drawSlope(img, ox, oy, area, mask, opts, clear, isEmpty)
         local iy = p[1] - oy
         if iy >= 0 and iy < img.height then img:drawPixel(ix, iy, clear) end
       end
-      if x < width then
-        for _, p in ipairs(tile[col]) do
-          local ty = p[1] - offsets[x] -- image y grows downward
-          local iy = ty - oy
-          if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height
-            and not isEmpty(p[2]) then
-            img:drawPixel(ix, iy, p[2])
-          end
+      for _, p in ipairs(tile[col]) do
+        local ty = p[1] - offsets[x] -- image y grows downward
+        local iy = ty - oy
+        if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height
+          and not isEmpty(p[2]) then
+          img:drawPixel(ix, iy, p[2])
         end
+      end
 
-        -- Carry the column's lowest pixel down to the slope's base, through
-        -- whatever is empty. A tile with nothing on its bottom row has no gap.
-        local last = tile[col][#tile[col]]
-        if opts.fill and last and not isEmpty(last[2]) then
-          local base = last[1]
-          if opts.dir == -1 and not opts.clip then base = base + opts.steps * opts.rise end
-          for ty = last[1] - offsets[x] + 1, base do
-            local iy = ty - oy
-            if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height then
-              local v = img:getPixel(ix, iy)
-              if isEmpty(v) or v == clear then img:drawPixel(ix, iy, last[2]) end
-            end
+      -- Carry the column's lowest pixel down to the slope's base, through
+      -- whatever is empty. A tile with nothing on its bottom row has no gap.
+      local last = tile[col][#tile[col]]
+      if opts.fill and last and not isEmpty(last[2]) then
+        local base = last[1]
+        if opts.dir == -1 and not opts.clip then base = base + M.slopeHeight(width, opts) end
+        for ty = last[1] - offsets[x] + 1, base do
+          local iy = ty - oy
+          if (not opts.clip or inMask[col][ty]) and iy >= 0 and iy < img.height then
+            local v = img:getPixel(ix, iy)
+            if isEmpty(v) or v == clear then img:drawPixel(ix, iy, last[2]) end
           end
         end
       end
@@ -388,27 +359,32 @@ if not app.isUIAvailable then
   if p.width and p.height then
     area = Rectangle(tonumber(p.x) or 0, tonumber(p.y) or 0, tonumber(p.width), tonumber(p.height))
   end
+  if p.steps or p.stepwidth or p.rise then
+    print("Slope Tile: steps, stepwidth and rise are now steepness and length.")
+    return
+  end
   local picked = {
-    steps = tonumber(p.steps) or 4,
-    stepWidth = tonumber(p.stepwidth) or 4,
-    rise = tonumber(p.rise) or 1,
     direction = p.direction or "up",
     shape = p.shape or "straight",
-    length = p.length or "fit",
+    steepness = p.steepness or "gentle",
+    length = tonumber(p.length or 1),
     clip = truthy(p.clip),
     fill = truthy(p.fill),
   }
-  -- A longer slope needs the room, so the canvas grows unless told not to.
-  if p.grow then picked.grow = truthy(p.grow) else picked.grow = picked.length ~= "fit" end
-  for name, list in pairs({ direction = M.DIRECTIONS, shape = M.SHAPES, length = M.LENGTHS }) do
+  -- The slope needs the room, so the canvas grows unless told not to.
+  if p.grow then picked.grow = truthy(p.grow) else picked.grow = true end
+  for name, list in pairs({ direction = M.DIRECTIONS, shape = M.SHAPES, steepness = M.STEEPNESS }) do
     if not oneOf(picked[name], list) then
       print("Slope Tile: " .. name .. " must be " .. table.concat(list, ", ") .. ".")
       return
     end
   end
+  if not picked.length or picked.length ~= math.floor(picked.length) then
+    print("Slope Tile: length must be a whole number of tiles.")
+    return
+  end
+  picked.length = math.floor(picked.length)
   local opts = M.options(picked)
-  -- Older spelling of direction=both, where direction=down made a dip.
-  if truthy(p.both) then opts.both = true end
   local problem = M.problem(area.width, opts)
   if problem then print("Slope Tile: " .. problem) return end
   app.transaction("Slope Tile", function()
@@ -434,6 +410,7 @@ local function loadSettings()
       f:close()
       SLOPE_TILE_SETTINGS = {}
       for k in pairs(M.DEFAULTS) do SLOPE_TILE_SETTINGS[k] = saved[k] end
+      for _, k in ipairs({ "stepWidth", "rise" }) do SLOPE_TILE_SETTINGS[k] = saved[k] end
     end)
     if not ok then SLOPE_TILE_SETTINGS = {} end
   end
@@ -474,10 +451,11 @@ local SHAPE_NAMES = {
   convex = "Convex (bulges up)",
   concave = "Concave (dips in)",
 }
-local LENGTH_NAMES = {
-  tiles = "Whole tiles",
-  exact = "Exact steps",
-  fit = "Fit the selection",
+local STEEPNESS_NAMES = {
+  steep = "Steep (1 in 1)",
+  medium = "Medium (1 in 2)",
+  gentle = "Gentle (1 in 4)",
+  verygentle = "Very gentle (1 in 8)",
 }
 
 -- Combobox options for `keys`, and a table to get the key back from its name.
@@ -490,7 +468,7 @@ local function choices(keys, names)
   return options, byName
 end
 local shapeOptions, shapeByName = choices(M.SHAPES, SHAPE_NAMES)
-local lengthOptions, lengthByName = choices(M.LENGTHS, LENGTH_NAMES)
+local steepOptions, steepByName = choices(M.STEEPNESS, STEEPNESS_NAMES)
 
 local dlg = Dialog{ title = "Slope Tile" }
 
@@ -498,12 +476,10 @@ local function readSettings()
   local d = dlg.data
   return {
     version = M.DEFAULTS.version,
-    direction = d.up and "up" or d.down and "down" or "both",
+    direction = d.up and "up" or d.down and "down" or d.hill and "hill" or "valley",
     shape = shapeByName[d.shape],
-    length = lengthByName[d.length],
-    steps = math.floor(d.steps or 0),
-    stepWidth = math.floor(d.stepWidth or 0),
-    rise = math.floor(d.rise or 0),
+    steepness = steepByName[d.steepness],
+    length = math.floor(d.length or 0),
     clip = d.clip,
     fill = d.fill,
     grow = d.grow,
@@ -512,7 +488,7 @@ end
 
 -- The preview and its text are canvases, not labels: changing a label's text
 -- makes Aseprite resize the dialog to fit it.
-local CANVAS_W, PREVIEW_H, TEXT_H = 160, 100, 50
+local CANVAS_W, PREVIEW_H, TEXT_H = 160, 100, 40
 local previewImage, infoText = nil, ""
 local base, baseRect
 
@@ -556,10 +532,10 @@ local function paintPreview(ev)
   local h = math.max(1, math.floor(img.height * scale))
   local x0, y0 = (gc.width - w) // 2, (gc.height - h) // 2
   local size = 8
-  for y = 0, h - 1, size do
-    for x = 0, w - 1, size do
+  for y = 0, gc.height - 1, size do
+    for x = 0, gc.width - 1, size do
       gc.color = ((x + y) // size) % 2 == 0 and CHECK_LIGHT or CHECK_DARK
-      gc:fillRect(Rectangle(x0 + x, y0 + y, math.min(size, w - x), math.min(size, h - y)))
+      gc:fillRect(Rectangle(x, y, size, size))
     end
   end
   gc:drawImage(img, Rectangle(0, 0, img.width, img.height), Rectangle(x0, y0, w, h))
@@ -579,18 +555,15 @@ dlg
   :radio{ id = "up", label = "Direction", text = "Up", selected = settings.direction == "up",
           onclick = refresh }
   :radio{ id = "down", text = "Down", selected = settings.direction == "down", onclick = refresh }
-  :radio{ id = "both", text = "Both", selected = settings.direction == "both", onclick = refresh }
+  :radio{ id = "hill", text = "Hill", selected = settings.direction == "hill", onclick = refresh }
+  :radio{ id = "valley", text = "Valley", selected = settings.direction == "valley",
+          onclick = refresh }
   :combobox{ id = "shape", label = "Shape", option = SHAPE_NAMES[settings.shape],
              options = shapeOptions, onchange = refresh }
-  :combobox{ id = "length", label = "Length", option = LENGTH_NAMES[settings.length],
-             options = lengthOptions, onchange = refresh }
-  :separator{ text = "Steps" }
-  :number{ id = "steps", label = "Steps", text = tostring(settings.steps), decimals = 0,
-           onchange = refresh }
-  :number{ id = "stepWidth", label = "Step width (px)", text = tostring(settings.stepWidth),
+  :combobox{ id = "steepness", label = "Steepness", option = STEEPNESS_NAMES[settings.steepness],
+             options = steepOptions, onchange = refresh }
+  :number{ id = "length", label = "Length (tiles)", text = tostring(settings.length),
            decimals = 0, onchange = refresh }
-  :number{ id = "rise", label = "Rise per step (px)", text = tostring(settings.rise), decimals = 0,
-           onchange = refresh }
   :separator{ text = "Edges" }
   :check{ id = "clip", label = "Pixels", text = "Keep inside selection height",
           selected = settings.clip, onclick = refresh }
@@ -598,11 +571,13 @@ dlg
           selected = settings.fill, onclick = refresh }
   :check{ id = "grow", label = "Canvas", text = "Grow to fit the slope",
           selected = settings.grow, onclick = refresh }
-  :separator{ text = "Preview" }
+  -- A tab has its own layout, without the column for labels, so the preview gets
+  -- the dialog's full width.
+  :tab{ id = "previewTab", text = "Preview" }
   :canvas{ id = "preview", width = CANVAS_W, height = PREVIEW_H, onpaint = paintPreview }
   :newrow()
   :canvas{ id = "info", width = CANVAS_W, height = TEXT_H, vexpand = false, onpaint = paintText }
-  :separator()
+  :endtabs{ id = "tabs" } -- draws a line of its own
   :button{ id = "ok", text = "OK", focus = true }
   :button{ id = "cancel", text = "Cancel" }
 

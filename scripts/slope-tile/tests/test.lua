@@ -61,28 +61,24 @@ local function run(name, w, h, ground, opts, expectTop, expectBottom)
 end
 
 -- Up: strip i (1-4) rises i px; bottom rows open up.
-run("up 16", 16, 16, 8, { steps = 4, rise = 1, dir = 1, both = false, clip = true },
+run("up 16", 16, 16, 8, { run = 4, dir = 1, both = false, clip = true },
   function(x) return 8 - (x // 4 + 1) end,
   function(x) return 15 - (x // 4 + 1) end)
 
 -- Down: strip i sinks i px; with clip on, pixels past the bottom are dropped.
-run("down 16", 16, 16, 8, { steps = 4, rise = 1, dir = -1, both = false, clip = true },
+run("down 16", 16, 16, 8, { run = 4, dir = -1, both = false, clip = true },
   function(x) return 8 + (x // 4 + 1) end,
   function(x) return 15 end)
 
--- Rise 2.
-run("up rise 2", 16, 16, 10, { steps = 4, rise = 2, dir = 1, both = false, clip = true },
-  function(x) return 10 - 2 * (x // 4 + 1) end)
-
--- Both, up: a hill over two 16 px tiles: 1,2,3,4 then 4,3,2,1.
-run("hill 32", 32, 16, 8, { steps = 4, rise = 1, dir = 1, both = true, clip = true },
+-- A hill 32 px wide: 1,2,3,4 then 4,3,2,1.
+run("hill 32", 32, 16, 8, { run = 4, dir = 1, both = true, clip = true },
   function(x)
     local n = (x < 16) and (x // 4 + 1) or (4 - (x - 16) // 4)
     return 8 - n
   end)
 
--- Both, down: a dip.
-run("dip 32", 32, 16, 8, { steps = 4, rise = 1, dir = -1, both = true, clip = true },
+-- A valley.
+run("valley 32", 32, 16, 8, { run = 4, dir = -1, both = true, clip = true },
   function(x)
     local n = (x < 16) and (x // 4 + 1) or (4 - (x - 16) // 4)
     return 8 + n
@@ -94,7 +90,7 @@ for _, clip in ipairs({ true, false }) do
   local s = flatSprite(16, 32, 16)
   local area = Rectangle(0, 16, 16, 16)
   M.apply(s, s.layers[1], s.frames[1], area, nil,
-    { steps = 4, rise = 1, dir = 1, both = false, clip = clip })
+    { run = 4, dir = 1, both = false, clip = clip })
   for x = 0, 15 do
     local n = x // 4 + 1
     local top, bottom = column(s, x)
@@ -109,7 +105,6 @@ end
 
 -- Offsets as a string, for comparing whole profiles.
 local function profile(w, opts)
-  opts.rise = opts.rise or 1
   local o, out = M.columnOffsets(w, opts), {}
   for x = 0, w - 1 do out[#out + 1] = math.abs(o[x]) end
   return table.concat(out, " ")
@@ -120,40 +115,40 @@ local function checkProfile(name, w, opts, want)
 end
 
 -- Uneven widths: steps differ by at most 1 px, and the second half is a true mirror.
-checkProfile("10 wide 4 steps", 10, { steps = 4, dir = 1 }, "1 1 1 2 2 3 3 3 4 4")
-checkProfile("uneven hill", 20, { steps = 4, dir = 1, both = true },
-  "1 1 1 2 2 3 3 3 4 4 4 4 3 3 3 2 2 1 1 1")
+checkProfile("10 wide 1 in 4", 10, { run = 4, dir = 1 }, "1 1 1 1 1 2 2 2 2 2")
+checkProfile("11 wide 1 in 3", 11, { run = 3, dir = 1 }, "1 1 1 1 2 2 2 3 3 3 3")
+checkProfile("uneven hill", 20, { run = 3, dir = 1, both = true },
+  "1 1 1 2 2 2 2 3 3 3 3 3 3 2 2 2 2 1 1 1")
+checkProfile("steep", 6, { run = 1, dir = 1 }, "1 2 3 4 5 6")
+checkProfile("narrower than a step", 3, { run = 8, dir = 1 }, "1 1 1")
+checkProfile("one column hill", 1, { run = 1, dir = 1, both = true }, "1")
 
--- Every straight slope matches evenly spaced strip edges.
-for w = 1, 70 do
-  for steps = 1, w do
-    local o = M.columnOffsets(w, { steps = steps, rise = 1, dir = 1, shape = "straight" })
-    for i = 1, steps do
-      local from = math.floor((i - 1) * w / steps + 0.5)
-      local to = math.floor(i * w / steps + 0.5) - 1
-      for x = from, to do
-        check("edges", o[x] == i, ("w=%d steps=%d x=%d got %d"):format(w, steps, x, o[x]))
-      end
-    end
+-- A straight slope is the same stair all along, however many tiles it spans: each
+-- tile continues exactly where the last one stopped.
+for _, run in ipairs({ 1, 2, 4, 8 }) do
+  local o = M.columnOffsets(16 * 5, { run = run, dir = 1, shape = "straight" })
+  for x = 0, 16 * 5 - 1 do
+    check("repeats", o[x] == x // run + 1, ("run=%d x=%d got %d"):format(run, x, o[x]))
   end
 end
 
 -- Curves. Convex up is steep first, concave up is steep last; going down they swap.
 local early, late = "1 1 2 2 2 3 3 3 4 4 4 4 4 4 4 4", "1 1 1 1 1 1 1 1 2 2 2 3 3 3 4 4"
-checkProfile("convex up", 16, { steps = 4, dir = 1, shape = "convex" }, early)
-checkProfile("concave up", 16, { steps = 4, dir = 1, shape = "concave" }, late)
-checkProfile("convex down", 16, { steps = 4, dir = -1, shape = "convex" }, late)
-checkProfile("concave down", 16, { steps = 4, dir = -1, shape = "concave" }, early)
+checkProfile("convex up", 16, { run = 4, dir = 1, shape = "convex" }, early)
+checkProfile("concave up", 16, { run = 4, dir = 1, shape = "concave" }, late)
+checkProfile("convex down", 16, { run = 4, dir = -1, shape = "convex" }, late)
+checkProfile("concave down", 16, { run = 4, dir = -1, shape = "concave" }, early)
 
 -- Curves end where the straight slope does and never turn back, at any size.
 for _, shape in ipairs({ "convex", "concave" }) do
   for _, dir in ipairs({ 1, -1 }) do
     for w = 2, 40 do
-      for steps = 1, w do
-        local o = M.columnOffsets(w, { steps = steps, rise = 2, dir = dir, shape = shape })
-        check("curve end", o[w - 1] == steps * 2 * dir, ("w=%d steps=%d"):format(w, steps))
+      for run = 1, 8 do
+        local opts = { run = run, dir = dir, shape = shape }
+        local o = M.columnOffsets(w, opts)
+        check("curve end", o[w - 1] == M.slopeHeight(w, opts) * dir, ("w=%d run=%d"):format(w, run))
         for x = 1, w - 1 do
-          check("curve order", o[x] * dir >= o[x - 1] * dir, ("w=%d steps=%d x=%d"):format(w, steps, x))
+          check("curve order", o[x] * dir >= o[x - 1] * dir, ("w=%d run=%d x=%d"):format(w, run, x))
         end
       end
     end
@@ -175,7 +170,7 @@ for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
     local img = Image(16, 10, mode)
     for y = 0, 9 do for x = 0, 15 do img:drawPixel(x, y, value) end end
     s:newCel(s.layers[1], 1, img, Point(0, 10))
-    local opts = { steps = 4, rise = 1, dir = 1, shape = "convex", clip = clip }
+    local opts = { run = 4, dir = 1, shape = "convex", clip = clip }
     local area = Rectangle(0, 8, 16, 12)
     local base = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
     local shown = M.preview(base, s.bounds, s.layers[1], area, nil, opts)
@@ -187,13 +182,21 @@ for _, mode in ipairs({ ColorMode.RGB, ColorMode.GRAY, ColorMode.INDEXED }) do
   end
 end
 
--- Lengths made from one 16 px tile.
-local function width(o) return M.slopeWidth(16, o) end
-check("exact", width({ steps = 5, stepWidth = 4, length = "exact" }) == 20, "expected 20")
-check("tiles", width({ steps = 5, stepWidth = 4, length = "tiles" }) == 32, "expected 32")
-check("tiles even", width({ steps = 4, stepWidth = 4, length = "tiles" }) == 16, "expected 16")
-check("tiles both", width({ steps = 5, stepWidth = 4, length = "tiles", both = true }) == 64, "expected 64")
-check("fit", width({ steps = 5, stepWidth = 4, length = "fit", both = true }) == 16, "expected 16")
+-- Length and height for one 16 px tile. The length is the whole slope's, hill or not.
+local function size(direction, steepness, length)
+  local opts = M.options({ direction = direction, steepness = steepness, length = length })
+  local w = M.slopeWidth(16, opts)
+  return w .. " x " .. M.slopeHeight(w, opts)
+end
+for _, case in ipairs({
+  { "up", "steep", 2, "32 x 32" }, { "up", "medium", 2, "32 x 16" },
+  { "down", "gentle", 3, "48 x 12" }, { "up", "verygentle", 1, "16 x 2" },
+  { "hill", "gentle", 1, "16 x 2" }, { "hill", "steep", 4, "64 x 32" },
+  { "valley", "medium", 3, "48 x 12" },
+}) do
+  local got = size(case[1], case[2], case[3])
+  check("size", got == case[4], case[1] .. " " .. case[2] .. " got " .. got .. ", expected " .. case[4])
+end
 
 -- One 16 x 16 tile becomes a longer slope: every column is the matching tile
 -- column, moved. Pixels past the canvas survive, or the canvas grows for them.
@@ -207,18 +210,18 @@ local function rainbow()
   return s, img
 end
 for _, case in ipairs({
-  { direction = "up", length = "tiles", steps = 12, stepWidth = 4, w = 48, h = 24, top = 8 },
-  { direction = "down", length = "tiles", steps = 12, stepWidth = 4, w = 48, h = 28, top = 0 },
-  { direction = "both", length = "tiles", steps = 6, stepWidth = 4, w = 64, h = 18, top = 2 },
-  { direction = "both", length = "exact", steps = 6, stepWidth = 3, w = 36, h = 18, top = 2 },
+  { direction = "up", steepness = "gentle", length = 3, w = 48, h = 24, top = 8 },
+  { direction = "down", steepness = "gentle", length = 3, w = 48, h = 28, top = 0 },
+  { direction = "hill", steepness = "gentle", length = 3, w = 48, h = 18, top = 2 },
+  { direction = "valley", steepness = "medium", length = 2, w = 32, h = 24, top = 0 },
 }) do
   for _, masked in ipairs({ true, false }) do
-    case.rise, case.shape, case.clip, case.grow = 1, "straight", false, true
+    case.shape, case.clip, case.grow = "straight", false, true
     local opts = M.options(case)
     local s, flat = rainbow()
     if masked then s.selection = Selection(s.bounds) end
     M.apply(s, s.layers[1], s.frames[1], s.bounds, masked and s.selection or nil, opts)
-    local name = case.direction .. " " .. case.length .. (masked and " masked" or "")
+    local name = case.direction .. (masked and " masked" or "")
     check(name, s.width == case.w and s.height == case.h,
       ("canvas %d x %d, expected %d x %d"):format(s.width, s.height, case.w, case.h))
     local got = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
@@ -235,32 +238,27 @@ for _, case in ipairs({
 end
 do
   local s = rainbow()
-  local opts = M.options({ direction = "up", length = "tiles", steps = 8, stepWidth = 4, rise = 1 })
+  local opts = M.options({ direction = "up", steepness = "gentle", length = 2 })
   M.apply(s, s.layers[1], s.frames[1], s.bounds, nil, opts)
   check("no grow", s.width == 16 and s.height == 16, "canvas changed")
   check("no grow", s.cels[1].bounds.width == 32, "pixels past the canvas were lost")
   s:close()
 end
 
--- Art already to the right is replaced; a slope shorter than the tile clears the rest.
+-- Art already to the right is replaced, but only as far as the slope goes.
 do
   local s = flatSprite(48, 16, 2)
   M.apply(s, s.layers[1], s.frames[1], Rectangle(0, 0, 16, 16), nil,
-    M.options({ direction = "down", length = "tiles", steps = 8, stepWidth = 4, rise = 1 }))
+    M.options({ direction = "down", steepness = "gentle", length = 2 }))
   check("replace", column(s, 31) == 10 and column(s, 32) == 2, "wrong columns")
-  s:close()
-  s = flatSprite(16, 16, 8)
-  M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
-    M.options({ direction = "up", length = "exact", steps = 2, stepWidth = 4, rise = 1 }))
-  check("short", column(s, 7) == 6 and column(s, 8) == nil, "wrong columns")
   s:close()
 end
 
 -- Filling the gap: solid down to a flat base, in the color of each column's bottom row.
-for _, direction in ipairs({ "up", "down", "both" }) do
+for _, direction in ipairs({ "up", "down", "hill", "valley" }) do
   local s, flat = rainbow()
-  local opts = M.options({ direction = direction, length = "tiles", steps = 8, stepWidth = 4,
-    rise = 2, fill = true, grow = true })
+  local opts = M.options({ direction = direction, steepness = "medium", length = 3,
+    fill = true, grow = true })
   M.apply(s, s.layers[1], s.frames[1], s.bounds, nil, opts)
   local got = M.rgbCopy(s, s.layers[1], s.frames[1], s.bounds)
   for x = 0, s.width - 1 do
@@ -282,7 +280,7 @@ do
   for x = 0, 15 do img:drawPixel(x, 8, SOLID) end
   s.cels[1].image = img
   M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
-    M.options({ direction = "up", length = "tiles", steps = 4, stepWidth = 4, rise = 1, fill = true }))
+    M.options({ direction = "up", steepness = "gentle", length = 1, fill = true }))
   local top, bottom = column(s, 15)
   check("fill floating", top == 4 and bottom == 4, "filled under a floating tile")
   s:close()
@@ -296,7 +294,7 @@ do
   for x = 0, 15 do img:drawPixel(x, 19, other) end
   s.cels[1].image = img
   M.apply(s, s.layers[1], s.frames[1], Rectangle(0, 0, 16, 16), nil,
-    M.options({ direction = "down", length = "tiles", steps = 4, stepWidth = 4, rise = 1, fill = true }))
+    M.options({ direction = "down", steepness = "gentle", length = 1, fill = true }))
   check("fill keeps art", s.cels[1].image:getPixel(0, 19) == other, "art below was painted over")
   s:close()
 end
@@ -306,35 +304,34 @@ for _, grow in ipairs({ true, false }) do
   local s = flatSprite(16, 16, 0)
   app.command.BackgroundFromLayer()
   M.apply(s, s.layers[1], s.frames[1], s.bounds, nil,
-    M.options({ direction = "up", length = "tiles", steps = 8, stepWidth = 4, rise = 1, grow = grow }))
+    M.options({ direction = "up", steepness = "gentle", length = 2, grow = grow }))
   check("background", s.layers[1].isBackground and s.width == (grow and 32 or 16)
     and s.cels[1].bounds == s.bounds, "cel and canvas differ")
   s:close()
 end
 
--- A negative rise turns the slope over.
-local dip = M.options({ direction = "both", steps = 4, rise = -2 })
-check("dip", dip.both and dip.dir == -1 and dip.rise == 2, "expected a dip")
-
 -- Info text and wrapping.
 local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
 checkText("describe hill", M.describe(16,
-  { steps = 8, stepWidth = 4, rise = 1, dir = 1, both = true, length = "tiles" }),
-  "Straight hill: 4 tiles, 64 px.\n8 steps, 4 px wide, up 1-8 px.")
-checkText("describe curve", M.describe(16, { steps = 4, rise = 1, dir = -1, shape = "concave" }),
-  "Concave slope down: 16 px wide.\n4 steps, 2-8 px wide, down 1-4 px.")
-checkText("describe too many", M.describe(16, { steps = 9, rise = 1, dir = 1, both = true }),
-  "That's more steps than there are columns (8 px).")
-check("too big", M.problem(16, { steps = 2000, stepWidth = 4, rise = 1, length = "exact" }), "no limit")
+  M.options({ direction = "hill", steepness = "gentle", shape = "straight", length = 4 })),
+  "Straight hill: 4 tiles, 64 px.\nRises 8 px.")
+checkText("describe curve", M.describe(16,
+  M.options({ direction = "down", steepness = "medium", shape = "concave", length = 1 })),
+  "Concave slope down: 1 tile, 16 px.\nDrops 8 px.")
+checkText("no length", M.describe(16, { tiles = 0, run = 1, dir = 1 }), "Length must be 1 or more.")
+check("too big", M.problem(16, { tiles = 2000, run = 1, dir = 1 }), "no limit")
 checkText("wrap", table.concat(M.wrap("aa bb cc dddddddd\ne", 5, function(s) return #s end), "|"),
   "aa bb|cc|dddddddd|e")
 
 -- Saved settings: good values survive, bad ones fall back.
-local c = M.cleanSettings({ version = 2, direction = "both", shape = "wavy", steps = -2, rise = -3.0,
-  clip = true })
-check("settings", c.direction == "both" and c.shape == "straight" and c.steps == 4
-  and c.rise == -3 and c.clip == true and c.length == "tiles", "bad cleanup")
-check("old settings", M.cleanSettings({ steps = 7, clip = true }).clip == false, "old clip kept")
-check("settings none", M.cleanSettings(nil).steps == 4, "defaults expected")
+local c = M.cleanSettings({ version = 3, direction = "valley", shape = "wavy", steepness = "steep",
+  length = 3.0, clip = true })
+check("settings", c.direction == "valley" and c.shape == "straight" and c.steepness == "steep"
+  and c.length == 3 and c.clip == true, "bad cleanup")
+check("settings none", M.cleanSettings(nil).steepness == "gentle", "defaults expected")
+c = M.cleanSettings({ version = 2, direction = "both", shape = "convex", length = "tiles", steps = 12,
+  stepWidth = 2, rise = -1, clip = false, fill = true, grow = true })
+check("old settings", c.version == 3 and c.direction == "valley" and c.shape == "convex"
+  and c.steepness == "medium" and c.length == 1 and c.fill and c.grow, "not carried over")
 
 if failures == 0 then print("All slope tests passed") else print(failures .. " failure(s)") end
