@@ -1,9 +1,9 @@
 -- Layer Opacity: an Aseprite extension that puts the "Opacity for non-active
--- layers" setting (Edit > Preferences > Experimental) in a small window you can
--- leave open, and adds a command to switch it on and off.
+-- layers" setting (Edit > Preferences > Experimental) in a small window of preset
+-- buttons you can leave open, and adds a command to switch it on and off.
 --
 -- Adds to the View menu:
---   View > Non-active Layer Opacity...   opens the window
+--   View > Non-active Layer Opacity...   opens the window (0, 32, 64, 128, 255)
 --   View > Switch Non-active Layer Opacity   flips between full (255) and the
 --                                             last value below full
 -- Both can get a shortcut in Edit > Keyboard Shortcuts (search "non-active").
@@ -15,6 +15,7 @@ local M = {}
 
 local FULL = 255
 local DEFAULT_DIM = 128
+local PRESETS = { 0, 32, 64, 128, 255 }
 
 -- Reads Aseprite's current setting (0 to 255).
 function M.get()
@@ -56,7 +57,7 @@ end
 local function showWindow(store)
   if dialog then
     -- Already open: close it and open it again in the same place, which brings
-    -- it to the front with the current value.
+    -- it to the front.
     saveBounds(store, dialog)
     dialog:close()
   end
@@ -73,41 +74,22 @@ local function showWindow(store)
   }
   dialog = dlg
 
-  local function apply(value)
-    value = M.set(value)
-    if value < FULL then store.dim = value end
-    dlg:modify{ id = "opacity", value = value }
+  for _, value in ipairs(PRESETS) do
+    dlg:button{
+      text = tostring(value),
+      onclick = function()
+        M.set(value)
+        if value < FULL then store.dim = value end
+      end,
+    }
   end
 
-  dlg:slider{
-    id = "opacity",
-    label = "Opacity:",
-    min = 0,
-    max = FULL,
-    value = M.get(),
-    onchange = function() apply(dlg.data.opacity) end,
-  }
-  dlg:newrow()
-  dlg:button{ text = "0", onclick = function() apply(0) end }
-  dlg:button{ text = "64", onclick = function() apply(64) end }
-  dlg:button{ text = "128", onclick = function() apply(128) end }
-  dlg:button{ text = "192", onclick = function() apply(192) end }
-  dlg:button{ text = "255", onclick = function() apply(FULL) end }
-  dlg:separator()
-  dlg:button{
-    text = "Switch",
-    onclick = function()
-      M.switch(store)
-      dlg:modify{ id = "opacity", value = M.get() }
-    end,
-  }
-  dlg:button{ text = "Close", onclick = function() dlg:close() end }
-
+  dlg:show{ wait = false }
+  -- Reopen where it was last left, at its own natural size.
   local b = store.bounds
   if b then
-    dlg:show{ wait = false, bounds = Rectangle(b.x, b.y, b.width, b.height) }
-  else
-    dlg:show{ wait = false }
+    local size = dlg.bounds
+    dlg.bounds = Rectangle(b.x, b.y, size.width, size.height)
   end
 end
 
@@ -127,7 +109,6 @@ function init(plugin)
     group = "view_extras",
     onclick = function()
       M.switch(store)
-      if dialog then dialog:modify{ id = "opacity", value = M.get() } end
     end,
   }
 end

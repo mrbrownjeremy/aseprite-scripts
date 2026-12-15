@@ -1,13 +1,14 @@
 # Layer Opacity
 
 An Aseprite extension that puts **Opacity for non-active layers** (normally in Edit →
-Preferences → Experimental) in a small window you can leave open next to your sprite.
+Preferences → Experimental) in a small window of buttons you can leave open next to your
+sprite.
 
 It adds two items to the **View** menu:
 
-- **Non-active Layer Opacity...** opens the window: a slider from 0 to 255, buttons for
-  0, 64, 128, 192 and 255, and Switch. Changes show at once in every open sprite. The window
-  stays open while you draw and reopens where you left it.
+- **Non-active Layer Opacity...** opens the window: one row of buttons, 0, 32, 64, 128 and
+  255. Changes show at once in every open sprite. The window stays open while you draw and
+  reopens where you left it. Close it with its ✕. For any other value, use Preferences.
 - **Switch Non-active Layer Opacity** flips between full (255, other layers look normal) and
   the last lower value you used (128 the first time).
 
