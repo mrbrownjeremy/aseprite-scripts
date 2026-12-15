@@ -446,6 +446,31 @@ check("sheet limit", not M.sheetProblem(16, { length = 41 })
   and M.sheetProblem(16, { length = 42 }):find("41 tiles", 1, true)
   and M.sheetProblem(16, { length = 0 }) and M.sheetProblem(2000, { length = 1 }), "wrong limit")
 
+-- Button icons: an unbroken line, one pixel per row step, inside the box.
+for _, direction in ipairs(M.DIRECTIONS) do
+  for _, shape in ipairs(M.SHAPES) do
+    for _, steepness in ipairs(M.STEEPNESS) do
+      local kind = "icon " .. direction .. " " .. shape .. " " .. steepness
+      local px, rows = M.iconPixels(16, M.options{ direction = direction, shape = shape,
+        steepness = steepness, length = 1 }), {}
+      for _, p in ipairs(px) do
+        check(kind, p[1] >= 0 and p[1] < 16 and p[2] >= 0 and p[2] < 16, "outside the box")
+        rows[p[1]] = rows[p[1]] or {}
+        rows[p[1]][p[2]] = true
+      end
+      for x = 1, 15 do
+        local touches = false
+        for y in pairs(rows[x] or {}) do
+          if rows[x - 1] and (rows[x - 1][y - 1] or rows[x - 1][y] or rows[x - 1][y + 1]) then
+            touches = true
+          end
+        end
+        check(kind, touches, "line breaks at x=" .. x)
+      end
+    end
+  end
+end
+
 -- Info text and wrapping.
 local function checkText(name, got, want) check(name, got == want, "got " .. tostring(got)) end
 checkText("describe hill", M.describe(16,

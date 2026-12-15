@@ -79,6 +79,27 @@ function M.columnOffsets(width, opts)
   return offsets
 end
 
+-- The pixels of a small line drawing of the slope, for the dialog's buttons: a list
+-- of {x, y} inside a `size` x `size` box, y growing downward, centered up and down.
+function M.iconPixels(size, opts)
+  local o = M.columnOffsets(size, opts)
+  local lo, hi = math.huge, -math.huge
+  for x = 0, size - 1 do lo, hi = math.min(lo, o[x]), math.max(hi, o[x]) end
+  local top = (size - (hi - lo + 1)) // 2
+  local pixels = {}
+  for x = 0, size - 1 do
+    -- Fill the rise from the last column, so steep lines don't break up.
+    local from, to = o[x], o[x]
+    if x > 0 and math.abs(o[x] - o[x - 1]) > 1 then
+      from = o[x - 1] + (o[x] > o[x - 1] and 1 or -1)
+    end
+    for v = math.min(from, to), math.max(from, to) do
+      pixels[#pixels + 1] = { x, top + hi - v }
+    end
+  end
+  return pixels
+end
+
 -- Whether the tile gets curved around the slope (see `curvedTile`) instead of
 -- just having its columns moved. Up to 1 in 4 the columns lose at most 3% of
 -- their thickness, so those slopes keep their plain, regular steps.
@@ -669,29 +690,11 @@ local area = sel.bounds
 local frame = app.frame
 local settings = loadSettings()
 
-local SHAPE_NAMES = {
-  straight = "Straight",
-  convex = "Convex (bulges up)",
-  concave = "Concave (dips in)",
-}
-local STEEPNESS_NAMES = {
-  steep = "Steep (1 in 1)",
-  medium = "Medium (1 in 2)",
-  gentle = "Gentle (1 in 4)",
-  verygentle = "Very gentle (1 in 8)",
-}
-
--- Combobox options for `keys`, and a table to get the key back from its name.
-local function choices(keys, names)
-  local options, byName = {}, {}
-  for _, key in ipairs(keys) do
-    options[#options + 1] = names[key]
-    byName[names[key]] = key
-  end
-  return options, byName
-end
-local shapeOptions, shapeByName = choices(M.SHAPES, SHAPE_NAMES)
-local steepOptions, steepByName = choices(M.STEEPNESS, STEEPNESS_NAMES)
+local SHAPE_NAMES = { straight = "Straight", convex = "Convex", concave = "Concave" }
+local STEEPNESS_NAMES = { steep = "1 in 1", medium = "1 in 2", gentle = "1 in 4",
+                          verygentle = "1 in 8" }
+-- Picked with the drawn buttons below, which aren't part of dlg.data.
+local picks = { shape = settings.shape, steepness = settings.steepness }
 
 local dlg = Dialog{ title = "Slope Tile" }
 
@@ -700,8 +703,8 @@ local function readSettings()
   return {
     version = M.DEFAULTS.version,
     direction = d.up and "up" or d.down and "down" or d.hill and "hill" or "valley",
-    shape = shapeByName[d.shape],
-    steepness = steepByName[d.steepness],
+    shape = picks.shape,
+    steepness = picks.steepness,
     length = math.floor(d.length or 0),
     even = d.even,
     clip = d.clip,
@@ -801,6 +804,54 @@ local function arrowButton(name)
   }
 end
 
+-- Shape and Steepness are rows of buttons that each show a small drawing of the
+-- slope they make, in the direction picked above. Aseprite's own buttons can't
+-- show a picture or stay pressed in, so these are drawn too. Shape buttons are
+-- drawn steep so the curves show; Steepness buttons use the shape picked.
+local ICON = 16
+
+local function direction()
+  local d = dlg.data
+  return d.up and "up" or d.down and "down" or d.hill and "hill" or "valley"
+end
+
+local function pickButton(group, key)
+  return {
+    id = group .. "_" .. key, width = ICON + 8, height = ICON + 6,
+    hexpand = false, vexpand = false,
+    onpaint = function(ev)
+      local gc, on = ev.context, picks[group] == key
+      gc:drawThemeRect(on and "buttonset_item_pushed" or "buttonset_item_normal",
+        Rectangle(0, 0, gc.width, gc.height))
+      local opts = M.options{ direction = direction(),
+        shape = group == "shape" and key or picks.shape,
+        steepness = group == "steepness" and key or "steep", length = 1 }
+      gc.color = on and app.theme.color.button_selected_text or app.theme.color.button_normal_text
+      local x0, y0 = (gc.width - ICON) // 2, (gc.height - ICON) // 2
+      for _, p in ipairs(M.iconPixels(ICON, opts)) do
+        gc:fillRect(Rectangle(x0 + p[1], y0 + p[2], 1, 1))
+      end
+    end,
+    onmousedown = function(ev)
+      if ev.button ~= MouseButton.LEFT then return end
+      picks[group] = key
+      refresh()
+    end,
+  }
+end
+
+-- The name of the picked button, in the space left at the end of its row.
+local function pickName(group, names)
+  return {
+    id = group .. "Name", height = ICON + 6, vexpand = false,
+    onpaint = function(ev)
+      local gc, text = ev.context, names[picks[group]]
+      gc.color = app.theme.color.text
+      gc:fillText(text, 4, (gc.height - gc:measureText(text).height) // 2)
+    end,
+  }
+end
+
 dlg
   :label{ label = "Tile", text = area.width .. " x " .. area.height .. " px" }
   :separator{ text = "Slope" }
@@ -810,10 +861,21 @@ dlg
   :radio{ id = "hill", text = "Hill", selected = settings.direction == "hill", onclick = refresh }
   :radio{ id = "valley", text = "Valley", selected = settings.direction == "valley",
           onclick = refresh }
-  :combobox{ id = "shape", label = "Shape", option = SHAPE_NAMES[settings.shape],
-             options = shapeOptions, onchange = refresh }
-  :combobox{ id = "steepness", label = "Steepness", option = STEEPNESS_NAMES[settings.steepness],
-             options = steepOptions, onchange = refresh }
+  :newrow()
+for i, key in ipairs(M.SHAPES) do
+  local b = pickButton("shape", key)
+  if i == 1 then b.label = "Shape" end
+  dlg:canvas(b)
+end
+dlg:canvas(pickName("shape", SHAPE_NAMES))
+dlg:newrow()
+for i, key in ipairs(M.STEEPNESS) do
+  local b = pickButton("steepness", key)
+  if i == 1 then b.label = "Steepness" end
+  dlg:canvas(b)
+end
+dlg:canvas(pickName("steepness", STEEPNESS_NAMES))
+dlg
   :number{ id = "length", label = "Length (tiles)", text = tostring(settings.length),
            decimals = 0, onchange = refresh }
   :canvas(arrowButton("down"))

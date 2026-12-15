@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15
+
+### Changed
+
+- Slope Tile: Shape and Steepness are rows of buttons with a small drawing of each slope
+  instead of dropdowns. The drawings follow the direction (and, for Steepness, the shape)
+  you've picked.
+
 ## 2026-12-14
 
 ### Added

@@ -19,8 +19,8 @@ tile's rows. The dialog says so when there's art in the way.
 | Option | What it does |
 | --- | --- |
 | Direction | **Up** rises left to right, **Down** falls left to right. **Hill** goes up and then mirrors back down; **Valley** goes down and then back up. |
-| Shape | **Straight** (default) is an even stair. **Convex** bulges up: rounded hilltops. **Concave** dips in: bowls and pointed peaks. Curves end at the same height as a straight slope. |
-| Steepness | How far across the slope goes for each pixel up: **Steep** 1 (45 degrees), **Medium** 2, **Gentle** 4 (default), **Very gentle** 8. For curves it's the average. |
+| Shape | Buttons with a small drawing of each shape, in the direction you picked. **Straight** (default) is an even stair. **Convex** bulges up: rounded hilltops. **Concave** dips in: bowls and pointed peaks. Curves end at the same height as a straight slope. |
+| Steepness | Buttons drawn with the shape you picked. How far across the slope goes for each pixel up: **Steep** 1 (45 degrees), **Medium** 2, **Gentle** 4 (default), **Very gentle** 8. For curves it's the average. |
 | Length (tiles) | How many tiles wide the whole slope is, hills and valleys included. Default 1, which stays inside the selected tile's width. A longer slope keeps its steepness, so it also gets taller. Type it or use the arrows. |
 | Keep even on steep slopes | On (default): the tile is curved around the slope, so the ground stays as thick as in the flat tile. Off: columns only move up or down, which leaves the ground thinner the steeper it gets (about 70% as thick at 45 degrees). Slopes no steeper than 1 in 4 look the same either way. |
 | Keep inside selection height | Off (default): strips move freely above or below the tile's rows. On: pixels pushed past them are dropped, so tiles above and below are never touched. |
