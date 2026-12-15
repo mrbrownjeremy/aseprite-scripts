@@ -1,0 +1,37 @@
+-- Headless tests for Layer Opacity. Restores the user's setting afterwards.
+local dir = app.params.dir
+local M = dofile(dir .. "/../Layer Opacity.lua")
+local exp = app.preferences.experimental
+local original = exp.nonactive_layers_opacity
+local originalPreview = exp.nonactive_layers_opacity_preview
+
+local ok, err = pcall(function()
+  local function check(cond, msg) if not cond then error(msg, 2) end end
+
+  check(M.set(49) == 49 and M.get() == 49, "set 49")
+  check(exp.nonactive_layers_opacity_preview == 49, "preview kept in step")
+  check(M.set(-5) == 0, "clamps below 0")
+  check(M.set(999) == 255, "clamps above 255")
+
+  local store = {}
+  M.set(80)
+  check(M.switch(store) == 255 and store.dim == 80, "switch to full remembers 80")
+  check(M.switch(store) == 80, "switch back to 80")
+  local fresh = {}
+  M.set(255)
+  check(M.switch(fresh) == 128, "switch with nothing remembered uses 128")
+
+  -- The extension registers both commands in the View menu.
+  local cmds = {}
+  local fake = { preferences = {} }
+  function fake:newCommand(t) cmds[t.id] = t end
+  init(fake)
+  check(cmds.NonactiveLayerOpacityWindow and cmds.SwitchNonactiveLayerOpacity, "commands registered")
+  M.set(255)
+  cmds.SwitchNonactiveLayerOpacity.onclick()
+  check(M.get() == 128, "switch command works")
+end)
+
+exp.nonactive_layers_opacity = original
+exp.nonactive_layers_opacity_preview = originalPreview
+if not ok then print("FAILED: " .. tostring(err)) else print("All layer opacity tests passed") end

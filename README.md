@@ -6,6 +6,7 @@ Lua scripts for the pixel art and animation program [Aseprite](https://www.asepr
 | --- | --- |
 | [Slope Tile](scripts/slope-tile/) | Builds a stair-stepped slope, straight or curved, from one flat terrain tile (up, down, hill or valley). |
 | Align, Change Selection Color Property, Duplicate activeLayer, Duplicate and Link Cels, Fade In-Out, Move Cels, Move to Canvas Center, Scrolling, Shift Cels | Older single-file scripts in [scripts/](scripts/). |
+| [Layer Opacity](plugins/src/Layer%20Opacity/) | Extension: a window and a switch for "Opacity for non-active layers", in the View menu. |
 | [Nudge](plugins/) | Extension (plugin). |
 
 Newer scripts each have their own folder under `scripts/`, with a README describing the options.

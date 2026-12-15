@@ -2,6 +2,13 @@
 
 ## 2026-12-15
 
+### Added
+
+- Layer Opacity extension: View → Non-active Layer Opacity... opens a small window with
+  the "Opacity for non-active layers" slider and presets, so you can change it while you
+  work without going to Preferences. View → Switch Non-active Layer Opacity flips it
+  between full and your last lower value, and can be given a shortcut.
+
 ### Changed
 
 - Slope Tile: Shape and Steepness are rows of buttons with a small drawing of each slope

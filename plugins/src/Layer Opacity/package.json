@@ -1,0 +1,11 @@
+{
+  "name": "layer-opacity",
+  "displayName": "Layer Opacity",
+  "description": "A window for the \"Opacity for non-active layers\" setting, plus a command to switch it on and off. Both are in the View menu.",
+  "version": "1.0",
+  "author": { "name": "Jeremy Brown", "url": "https://github.com/mrbrownjeremy/aseprite-scripts" },
+  "contributors": [],
+  "license": "GPL-3.0",
+  "categories": [ "Scripts" ],
+  "contributes": { "scripts": [ { "path": "./Layer Opacity.lua" } ] }
+}
