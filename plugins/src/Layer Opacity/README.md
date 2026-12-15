@@ -6,8 +6,11 @@ sprite.
 
 It adds two items to the **View** menu:
 
-- **Non-active Layer Opacity...** opens the window: one row of buttons, 0, 32, 64, 128 and
-  255. Changes show at once in every open sprite. The window stays open while you draw and
+- **Non-active Layer Opacity...** opens the window. For now it's a demo of two ways to pick
+  0, 32, 64, 128 or 255 without numbers: a row of swatches (a dark square over a checkerboard
+  at each opacity, the current one pressed in), and below it a strip fading from clear to
+  solid, with a tick at each value and a marker under the current setting. Click a swatch,
+  or near a tick. Changes show at once in every open sprite. The window stays open while you draw and
   reopens where you left it. Close it with its ✕. For any other value, use Preferences.
 - **Switch Non-active Layer Opacity** flips between full (255, other layers look normal) and
   the last lower value you used (128 the first time).
