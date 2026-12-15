@@ -64,7 +64,7 @@ local function showWindow(store)
 
   local dlg
   dlg = Dialog{
-    title = "Non-active Layers",
+    title = "Non-active Layer Opacity",
     onclose = function()
       if dialog == dlg then
         saveBounds(store, dlg)
