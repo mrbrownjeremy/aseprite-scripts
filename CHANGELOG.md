@@ -5,9 +5,8 @@
 ### Added
 
 - Layer Opacity extension: View → Non-active Layer Opacity... opens a small window with
-  presets (0, 32, 64, 128, 255) for "Opacity for non-active layers", so you can change it
-  while you work without going to Preferences. The presets are shown as fading swatches and
-  as a clear-to-solid strip that marks the current setting. View → Switch Non-active Layer Opacity flips it
+  one row of buttons, 0 1 2 3 F, for "Opacity for non-active layers" (0, 32, 64, 128 and
+  full), so you can change it while you work without going to Preferences. View → Switch Non-active Layer Opacity flips it
   between full and your last lower value, and can be given a shortcut.
 
 ### Changed
