@@ -18,8 +18,11 @@ value is kept when you quit.
 
 ## Install
 
-Double-click `plugins/Layer Opacity.aseprite-extension`, or in Aseprite: Edit → Preferences
-→ Extensions → Add Extension.
+In Aseprite: Edit → Preferences → Extensions → Add Extension, and pick
+`plugins/Layer Opacity.aseprite-extension`. Double-clicking the file also works when
+`.aseprite-extension` files open with Aseprite (with the Steam build they may open in
+TextEdit instead). From Terminal, `open -a Aseprite "plugins/Layer Opacity.aseprite-extension"`
+asks Aseprite to install it.
 
 ## Rebuild the package
 
