@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16
+
+### Added
+
+- Change Color Property: the window follows the timeline. Swatches matching the
+  selected layers' or cels' current colors look pressed in, and a line underneath says
+  what is selected ("3 layers", "1 cel").
+
 ## 2026-12-15
 
 ### Added

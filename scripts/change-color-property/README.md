@@ -5,6 +5,11 @@ and a slashed box for none. Clicking a swatch sets the timeline color of the sel
 layers or cels, or of the active cel when nothing is selected in the timeline. The
 slashed box clears the color. Each click is one undo step.
 
+While the window is open, the swatches matching the selection's current colors look
+pressed in (several, if the selected items have different colors), and a line under the
+swatches says what a click will change: "3 layers", "5 cels", "1 cel", or "No cel here"
+on an empty cel. It follows the timeline as you click around and select.
+
 The window stays open while you work (it doesn't block the sprite), so you can select
 other layers or cels and click again.
 
