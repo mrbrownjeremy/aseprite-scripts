@@ -4,6 +4,10 @@
 
 ### Added
 
+- Change Color Property: a narrow window with one row of color swatches (red, orange,
+  yellow, green, blue, violet, and a slashed box for none) that sets the timeline color
+  of the selected layers or cels. The buttons show the colors themselves instead of the
+  letters R O Y G B V. Each click is one undo step.
 - Layer Opacity extension: View → Non-active Layer Opacity... opens a small window with
   one row of buttons, 0 1 2 3 F, for "Opacity for non-active layers" (0, 32, 64, 128 and
   full), so you can change it while you work without going to Preferences. View → Switch Non-active Layer Opacity flips it
