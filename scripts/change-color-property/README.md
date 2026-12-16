@@ -16,6 +16,7 @@ other layers or cels and click again.
 ## Use
 
 File → Scripts → Change Color Property. To open it with a key, give it a shortcut in
-Edit → Keyboard Shortcuts.
+Edit → Keyboard Shortcuts. Running it again while
+the window is open closes the window, so one shortcut opens and closes it.
 
 The script needs Aseprite's window; it does nothing from the command line.

@@ -8,10 +8,20 @@
 --
 -- While the window is open, the swatches matching the selection's
 -- current colors look pressed in, and the window's title says what
--- is selected ("Color for 3 layers").
+-- is selected ("Color for 3 layers"). Running the script again
+-- closes the window.
 ---------------------------------------------------------------
 
 if not app.isUIAvailable then return end
+
+-- Running the script again while its window is open closes the window.
+-- Scripts share one Lua state in Aseprite, so a global remembers it.
+if ChangeColorPropertyDialog then
+	local open = ChangeColorPropertyDialog
+	ChangeColorPropertyDialog = nil
+	open:close()
+	return
+end
 
 local choices = {
 	{ name="Red",    color=Color{ r=254, g=91,  b=89,  a=255 } },
@@ -100,6 +110,7 @@ local timer, siteListener
 dlg = Dialog{
 	title = "Change Color",
 	onclose = function()
+		ChangeColorPropertyDialog = nil
 		if timer then timer:stop() end
 		if siteListener then app.events:off(siteListener) end
 	end,
@@ -151,4 +162,5 @@ siteListener = app.events:on("sitechange", update)
 timer = Timer{ interval = 0.25, ontick = update }
 timer:start()
 
+ChangeColorPropertyDialog = dlg
 dlg:show{ wait = false }

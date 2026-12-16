@@ -4,6 +4,8 @@
 
 ### Added
 
+- Change Color Property: running it while its window is open closes the window instead
+  of opening a second one, so one shortcut opens and closes it.
 - Change Color Property: the window follows the timeline. Swatches matching the
   selected layers' or cels' current colors look pressed in, and the window's title says
   what is selected ("Color for 3 layers", "Color for 1 cel").
