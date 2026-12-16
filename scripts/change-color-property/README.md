@@ -7,8 +7,8 @@ slashed box clears the color. Each click is one undo step.
 
 While the window is open, the swatches matching the selection's current colors look
 pressed in (several, if the selected items have different colors), and the window's
-title says what a click will change: "3 layers", "5 cels", "1 cel", or "No cel here"
-on an empty cel. It follows the timeline as you click around and select.
+title says what a click will change: "Color for 3 layers", "Color for 1 cel", or
+"Color for empty cel" on an empty cel. It follows the timeline as you click around and select.
 
 The window stays open while you work (it doesn't block the sprite), so you can select
 other layers or cels and click again.

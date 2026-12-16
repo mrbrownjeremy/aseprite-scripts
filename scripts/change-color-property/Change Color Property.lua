@@ -8,7 +8,7 @@
 --
 -- While the window is open, the swatches matching the selection's
 -- current colors look pressed in, and the window's title says what
--- is selected ("3 layers", "1 cel").
+-- is selected ("Color for 3 layers").
 ---------------------------------------------------------------
 
 if not app.isUIAvailable then return end
@@ -59,11 +59,11 @@ local function readSelection()
 		end
 	end
 	if not app.sprite then
-		info = "No sprite"
+		info = "Color for no sprite"
 	elseif #list == 0 then
-		info = "No cel here"
+		info = "Color for empty cel"
 	else
-		info = #list .. " " .. kind .. (#list == 1 and "" or "s")
+		info = "Color for " .. #list .. " " .. kind .. (#list == 1 and "" or "s")
 	end
 	return table.concat(parts, ";")
 end
