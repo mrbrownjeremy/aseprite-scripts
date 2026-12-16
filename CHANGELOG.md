@@ -4,6 +4,10 @@
 
 ### Added
 
+- 8-Bit Fade: a new script that fades the selected frame in from black or out to black
+  using the Master System fade styles (uniform, sequential, cyclic, priority). It adds
+  one frame per step, copied from the selected frame, and lets you either set the frame
+  duration or repeat each step 2x, 3x… for more time.
 - Change Color Property: the window opens where you last left it, also after restarting
   Aseprite. Aseprite may ask once whether the script may save that position.
 - Change Color Property: running it while its window is open closes the window instead
