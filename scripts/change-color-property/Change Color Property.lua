@@ -7,7 +7,7 @@
 -- slash through it, clears the color.
 --
 -- While the window is open, the swatches matching the selection's
--- current colors look pressed in, and a line underneath says what
+-- current colors look pressed in, and the window's title says what
 -- is selected ("3 layers", "1 cel").
 ---------------------------------------------------------------
 
@@ -23,8 +23,8 @@ local choices = {
 	{ name="None",   color=Color{ r=0,   g=0,   b=0,   a=0   } },
 }
 
--- Swatch size, and the height of the line of text under the swatches, in UI pixels.
-local SIZE, TEXT_H = 16, 12
+-- Swatch size, in UI pixels.
+local SIZE = 16
 
 -- What a click will change: the selected layers or cels, or else the
 -- active cel. Returns the list and what the items are ("layer" or "cel").
@@ -43,7 +43,7 @@ local function sameColor(a, b)
 	return a.red == b.red and a.green == b.green and a.blue == b.blue and a.alpha == b.alpha
 end
 
--- Which swatches match the selection, and the text line. Kept between
+-- Which swatches match the selection, and the window title. Kept between
 -- updates so the window only redraws when one of them changes.
 local marked, info, signature = {}, "", nil
 
@@ -75,6 +75,7 @@ local function update()
 	local s = readSelection()
 	if s ~= signature then
 		signature = s
+		dlg:modify{ title = info }
 		dlg:repaint()
 	end
 end
@@ -144,18 +145,8 @@ for i, choice in ipairs(choices) do
 	}
 end
 
-dlg:newrow()
-dlg:canvas{
-	id = "info",
-	height = TEXT_H, vexpand = false,
-	onpaint = function(ev)
-		local gc = ev.context
-		gc.color = app.theme.color.text
-		gc:fillText(info, 0, (gc.height - gc:measureText(info).height) // 2)
-	end,
-}
-
 signature = readSelection()
+dlg:modify{ title = info }
 siteListener = app.events:on("sitechange", update)
 timer = Timer{ interval = 0.25, ontick = update }
 timer:start()
