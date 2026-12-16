@@ -19,4 +19,10 @@ File → Scripts → Change Color Property. To open it with a key, give it a sho
 Edit → Keyboard Shortcuts. Running it again while
 the window is open closes the window, so one shortcut opens and closes it.
 
+The window opens where you last left it, even after restarting Aseprite. The position is
+kept in `change-color-property-position.txt` in Aseprite's settings folder. The first time,
+Aseprite may ask whether the script may open that file; choose `Give Script Full Access`
+so it doesn't ask again. If the main window has shrunk since, the window is moved back
+inside it.
+
 The script needs Aseprite's window; it does nothing from the command line.

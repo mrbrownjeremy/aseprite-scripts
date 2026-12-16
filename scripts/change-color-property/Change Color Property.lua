@@ -102,6 +102,33 @@ end
 
 local held -- index of the swatch being pressed
 
+-- Where the window was last left, kept in a small file in Aseprite's
+-- settings folder so it survives restarts. Aseprite may ask once before
+-- letting the script read or write it.
+local POS_FILE = app.fs.joinPath(app.fs.userConfigPath, "change-color-property-position.txt")
+
+local function loadPosition()
+	local ok, x, y = pcall(function()
+		local f = io.open(POS_FILE, "r")
+		if not f then return nil end
+		local x, y = f:read("n", "n")
+		f:close()
+		return x, y
+	end)
+	if ok and x and y then return math.floor(x), math.floor(y) end
+end
+
+local savedX, savedY = loadPosition()
+
+local function savePosition(b)
+	if b.x == savedX and b.y == savedY then return end
+	savedX, savedY = b.x, b.y
+	pcall(function()
+		local f = io.open(POS_FILE, "w")
+		if f then f:write(b.x, " ", b.y, "\n"); f:close() end
+	end)
+end
+
 -- Aseprite tells scripts when the active sprite, layer or frame changes,
 -- but not when a timeline selection grows, so the window also checks a
 -- few times a second while it's open.
@@ -111,6 +138,7 @@ dlg = Dialog{
 	title = "Change Color",
 	onclose = function()
 		ChangeColorPropertyDialog = nil
+		savePosition(dlg.bounds)
 		if timer then timer:stop() end
 		if siteListener then app.events:off(siteListener) end
 	end,
@@ -159,8 +187,20 @@ end
 signature = readSelection()
 dlg:modify{ title = info }
 siteListener = app.events:on("sitechange", update)
-timer = Timer{ interval = 0.25, ontick = update }
+timer = Timer{ interval = 0.25, ontick = function()
+	update()
+	savePosition(dlg.bounds)
+end }
 timer:start()
 
 ChangeColorPropertyDialog = dlg
 dlg:show{ wait = false }
+
+-- Put the window back where it was, kept inside Aseprite's main window in
+-- case that has shrunk since.
+if savedX then
+	local b = dlg.bounds
+	local x = math.max(0, math.min(savedX, app.window.width - b.width))
+	local y = math.max(0, math.min(savedY, app.window.height - b.height))
+	dlg.bounds = Rectangle(x, y, b.width, b.height)
+end

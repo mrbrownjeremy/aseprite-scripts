@@ -4,6 +4,8 @@
 
 ### Added
 
+- Change Color Property: the window opens where you last left it, also after restarting
+  Aseprite. Aseprite may ask once whether the script may save that position.
 - Change Color Property: running it while its window is open closes the window instead
   of opening a second one, so one shortcut opens and closes it.
 - Change Color Property: the window follows the timeline. Swatches matching the
