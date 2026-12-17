@@ -52,6 +52,10 @@ versions (`docs/aseprite/api/Changes.md`).
 - Target Aseprite 1.3+: use `app.sprite`, `app.layer`, `app.frame`, `app.cel` (not the
   older `app.activeSprite` etc.).
 - Wrap every change in `app.transaction("Name", function() ... end)` so it's one undo step.
+- Dialogs stay narrow and compact; no stretched-out windows. Stack checkboxes and other
+  toggles one per row (Aseprite puts consecutive label-less widgets side by side, so
+  call `dlg:newrow()` after each one), keep labels and option names short, and don't
+  put long sentences in a label. Buttons (OK/Cancel) may share a row.
 - Check for a sprite, an image layer, an unlocked layer, and (where needed) a selection,
   and say what's missing with `app.alert`.
 - Handle RGB, grayscale and indexed color modes when reading/writing raw pixels, and the

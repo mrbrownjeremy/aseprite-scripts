@@ -550,6 +550,7 @@ dlg:combobox{ id = "levels", label = "Levels", options = levelNames, option = le
            onchange = update }
 dlg:check{ id = "black", text = "Include the all-black frame", selected = true,
            onclick = update }
+dlg:newrow()
 dlg:check{ id = "existing", text = "Fade the existing frames (add none)", selected = false,
            onclick = update }
 dlg:separator{ text = "Timing" }
