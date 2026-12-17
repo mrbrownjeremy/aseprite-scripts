@@ -373,18 +373,18 @@ local function update()
   dlg:modify{ id = "info", text = text }
 end
 
-dlg:combo{ id = "fade", label = "Fade", options = FADE_OPTIONS, option = FADE_OPTIONS[1],
+dlg:combobox{ id = "fade", label = "Fade", options = FADE_OPTIONS, option = FADE_OPTIONS[1],
            onchange = update }
-dlg:combo{ id = "style", label = "Style", options = styleNames, option = styleNames[3],
+dlg:combobox{ id = "style", label = "Style", options = styleNames, option = styleNames[3],
            onchange = update }
-dlg:combo{ id = "order", label = "Order", options = orderNames, option = orderNames[1],
+dlg:combobox{ id = "order", label = "Order", options = orderNames, option = orderNames[1],
            onchange = update }
-dlg:combo{ id = "levels", label = "Levels", options = levelNames, option = levelNames[1],
+dlg:combobox{ id = "levels", label = "Levels", options = levelNames, option = levelNames[1],
            onchange = update }
 dlg:check{ id = "black", text = "Include the all-black frame", selected = true,
            onclick = update }
 dlg:separator{ text = "Timing" }
-dlg:combo{ id = "timing", label = "More time by", options = TIMING_OPTIONS,
+dlg:combobox{ id = "timing", label = "More time by", options = TIMING_OPTIONS,
            option = TIMING_OPTIONS[1], onchange = update }
 dlg:number{ id = "duration", label = "Frame (ms)", text = tostring(defaultMs), decimals = 0,
             onchange = update }
