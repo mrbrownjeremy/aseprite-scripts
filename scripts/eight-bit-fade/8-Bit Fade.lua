@@ -12,7 +12,8 @@
 --   priority    each color starts with the first channel it contains (Phantasy Star)
 -- The channel order (blue, green, red by default) applies to the last three.
 --
--- Use: select a frame, run File > Scripts > 8-Bit Fade, pick the options, OK.
+-- Use: select a frame (or a range of frames: the fade in goes on the first, the fade
+-- out on the last), run File > Scripts > 8-Bit Fade, pick the options, OK.
 -- Needs an RGB sprite. Layers that are hidden are left alone.
 --
 -- From the command line:
@@ -240,7 +241,8 @@ function M.plan(sprite, frameNumber, p)
   local list = M.playback(#states, p.fade, p.black)
   local copies = p.timing == "copies" and math.max(1, p.copies) or 1
   return { sources = sources, index = index, states = states, list = list,
-           copies = copies, frames = #list * copies, duration = p.duration }
+           copies = copies, frames = #list * copies,
+           duration = p.timing == "copies" and sprite.frames[frameNumber].duration * 1000 or p.duration }
 end
 
 -- Puts an independent cel with `img` in layer/frame. Copied frames can share their cel
@@ -310,14 +312,49 @@ local frameNumber = app.frame and app.frame.frameNumber or 1
 local params = app.params
 local defaultMs = math.floor(sprite.frames[frameNumber].duration * 1000 + 0.5)
 
-local function run(p)
-  local plan, err = M.plan(sprite, frameNumber, p)
-  if not plan then
-    if app.isUIAvailable then app.alert(err) else print(err) end
-    return
+-- Where the fades go. With two or more frames selected in the timeline, a fade in
+-- goes on the first of them and a fade out on the last. Otherwise both use the
+-- current frame.
+local firstF, lastF = frameNumber, frameNumber
+if app.range and #app.range.frames > 1 then
+  firstF, lastF = math.huge, 0
+  for _, f in ipairs(app.range.frames) do
+    firstF = math.min(firstF, f.frameNumber)
+    lastF = math.max(lastF, f.frameNumber)
   end
-  local first = M.apply(sprite, frameNumber, plan, p.levels)
-  if app.isUIAvailable then app.frame = first end
+end
+
+-- The fades to make, last frame first so the frame numbers of the others hold.
+local function targets(mode)
+  if mode == "both" and firstF ~= lastF then
+    return { { mode = "out", frame = lastF }, { mode = "in", frame = firstF } }
+  elseif mode == "out" then
+    return { { mode = "out", frame = lastF } }
+  end
+  return { { mode = mode, frame = firstF } }
+end
+
+local function run(p)
+  local plans = {}
+  for i, t in ipairs(targets(p.fade)) do
+    local q = {}
+    for k, v in pairs(p) do q[k] = v end
+    q.fade = t.mode
+    local plan, err = M.plan(sprite, t.frame, q)
+    if not plan then
+      if app.isUIAvailable then app.alert(err) else print(err) end
+      return
+    end
+    plans[i] = { plan = plan, frame = t.frame }
+  end
+  local first
+  app.transaction("8-Bit Fade", function()
+    for _, x in ipairs(plans) do
+      local f = M.apply(sprite, x.frame, x.plan, p.levels)
+      first = first or f
+    end
+  end)
+  if app.isUIAvailable then app.frame = sprite.frames[firstF] end
   app.refresh()
 end
 
@@ -381,21 +418,29 @@ local function update()
   dlg:modify{ id = "order", visible = p.style ~= "uniform" }
   dlg:modify{ id = "copies", visible = p.timing == "copies" }
   dlg:modify{ id = "duration", visible = p.timing == "duration" }
-  local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), p.fade }, "|")
-  if not counts[key] then
-    local plan = M.plan(sprite, frameNumber, { fade = p.fade, style = p.style, order = p.order,
-      levels = p.levels, black = p.black, timing = "duration", copies = 1, duration = 1 })
-    counts[key] = plan and #plan.list or 0
+  local frames, seconds, where = 0, 0, {}
+  for _, t in ipairs(targets(p.fade)) do
+    local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), t.mode, t.frame }, "|")
+    if not counts[key] then
+      local plan = M.plan(sprite, t.frame, { fade = t.mode, style = p.style, order = p.order,
+        levels = p.levels, black = p.black, timing = "duration", copies = 1, duration = 1 })
+      counts[key] = plan and #plan.list or 0
+    end
+    local n = counts[key] * (p.timing == "copies" and p.copies or 1)
+    frames = frames + n
+    local ms = p.timing == "copies" and sprite.frames[t.frame].duration * 1000 or p.duration
+    seconds = seconds + n * ms / 1000
+    where[#where + 1] = string.format("%s on frame %d", t.mode == "both" and "in and out" or t.mode, t.frame)
   end
-  local steps = counts[key]
-  local frames = steps * (p.timing == "copies" and p.copies or 1)
+  dlg:modify{ id = "where", text = "Fade " .. table.concat(where, ", ") }
   local text = frames == 0 and "Nothing to fade."
-    or string.format("%d frames, %.2f s in all", frames, frames * p.duration / 1000)
+    or string.format("%d frames, %.2f s in all", frames, seconds)
   dlg:modify{ id = "info", text = text }
 end
 
 dlg:combobox{ id = "fade", label = "Fade", options = FADE_OPTIONS, option = FADE_OPTIONS[1],
            onchange = update }
+dlg:label{ id = "where", text = " " }
 dlg:combobox{ id = "style", label = "Style", options = styleNames, option = styleNames[3],
            onchange = update }
 dlg:combobox{ id = "order", label = "Order", options = orderNames, option = orderNames[1],

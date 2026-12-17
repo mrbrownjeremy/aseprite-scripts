@@ -95,6 +95,29 @@ check("linked: old frame 2 untouched", s4.layers[1]:cel(5).image:getPixel(0, 0) 
 check("linked: count", #s4.frames == 5, "got " .. #s4.frames)
 print("linked setup worked: " .. tostring(linked))
 
+-- Both fades on two frames: out after the last, in before the first, one undo step.
+local s5 = Sprite(4, 4, ColorMode.RGB)
+s5.cels[1].image = Image(img)
+s5:newFrame(1)
+local pin = { fade = "in", style = "uniform", order = "bgr", levels = 4, black = true,
+              timing = "copies", copies = 1 }
+local pout = {}
+for k, v in pairs(pin) do pout[k] = v end
+pout.fade = "out"
+local planOut = M.plan(s5, 2, pout)
+local planIn = M.plan(s5, 1, pin)
+app.transaction("test", function()
+  M.apply(s5, 2, planOut, 4)
+  M.apply(s5, 1, planIn, 4)
+end)
+check("two-frame count", #s5.frames == 8, "got " .. #s5.frames) -- 4 in (3 new+orig) + 4 out
+check("in first black", s5.layers[1]:cel(1).image:getPixel(0, 0) == pc.rgba(0, 0, 0, 255))
+check("in ends original", s5.layers[1]:cel(4).image:getPixel(0, 0) == WHITE)
+check("out starts original", s5.layers[1]:cel(5).image:getPixel(0, 0) == WHITE)
+check("out ends black", s5.layers[1]:cel(8).image:getPixel(0, 0) == pc.rgba(0, 0, 0, 255))
+app.undo()
+check("one undo", #s5.frames == 2, "got " .. #s5.frames)
+
 -- Indexed sprites are refused.
 local s3 = Sprite(2, 2, ColorMode.INDEXED)
 local plan3, err = M.plan(s3, 1, p)

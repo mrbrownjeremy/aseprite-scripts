@@ -9,7 +9,8 @@
   one frame per step, copied from the selected frame, and lets you either set the frame
   duration or repeat each step 2x, 3x… for more time (repeating is the default and keeps
   the frame's own duration). Fades can go in, out, or in then out, and work on documents
-  with linked cels.
+  with linked cels. With several frames selected, the fade in goes on the first and the
+  fade out on the last; the window says which frames.
 - Change Color Property: the window opens where you last left it, also after restarting
   Aseprite. Aseprite may ask once whether the script may save that position.
 - Change Color Property: running it while its window is open closes the window instead

@@ -7,11 +7,18 @@ copies the selected frame once per step and sets each copy's colors for that ste
 
 **File → Scripts → 8-Bit Fade** (needs an RGB sprite).
 
+## Which frames
+
+With one frame selected, the fade is made around that frame (for in-then-out, a fade in
+before it and a fade out after it). With several frames selected in the timeline, the
+fade in goes on the first selected frame and the fade out on the last, so **In, then
+out** gives an animation a fade at each end. The window says which frames it will use.
+
 ## Options
 
 | Option | What it does |
 | --- | --- |
-| Fade | **In** goes from black to the frame, which stays as the last frame. **Out** goes from the frame, which stays first, to black. **In, then out** does both, with the frame in the middle. |
+| Fade | **In** goes from black to the frame, which stays as the last frame. **Out** goes from the frame, which stays first, to black. **In, then out** does both. |
 | Style | **Uniform** (Castle of Illusion): all three channels step together, 3 steps. **Sequential** (Ninja Gaiden): one channel finishes, then the next. **Cyclic** (Master of Darkness): one level of each channel in turn, less blue tint than sequential. **Priority** (Phantasy Star): every color starts with the first channel it contains, so colors without blue still start moving right away. |
 | Order | Which channel moves first when fading in (Blue, Green, Red by default; fading out runs the other way). Sequential, cyclic and priority use it. Try Red first for a red sunset. |
 | Levels | 4 (Master System), 8 or 16 levels per channel. |
