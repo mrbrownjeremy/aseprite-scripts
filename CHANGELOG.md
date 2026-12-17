@@ -11,6 +11,8 @@
   the frame's own duration). Fades can go in, out, or in then out, and work on documents
   with linked cels. With several frames selected, the fade in goes on the first and the
   fade out on the last; the window says which frames.
+  A "Fade the existing frames" option fades an animation as it is, without adding
+  frames: the first frames fade in and the last ones fade out, each keeping its artwork.
 - Change Color Property: the window opens where you last left it, also after restarting
   Aseprite. Aseprite may ask once whether the script may save that position.
 - Change Color Property: running it while its window is open closes the window instead

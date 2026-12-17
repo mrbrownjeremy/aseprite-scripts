@@ -23,6 +23,7 @@ out** gives an animation a fade at each end. The window says which frames it wil
 | Order | Which channel moves first when fading in (Blue, Green, Red by default; fading out runs the other way). Sequential, cyclic and priority use it. Try Red first for a red sunset. |
 | Levels | 4 (Master System), 8 or 16 levels per channel. |
 | Include the all-black frame | The start of a fade in, or the end of a fade out. |
+| Fade the existing frames (add none) | Instead of copying one frame, applies the fade to the animation as it is, so every frame keeps its own artwork. A fade in changes the first frames, a fade out the last ones (in then out: both ends). It works on the selected frames, or on all frames if only one is selected. Each step takes the "Frames per step" you give (1 by default). If there are fewer frames than steps, some steps are skipped. |
 | More time by | **Repeat each step** (the default) makes 2, 3, … frames per step, each keeping the selected frame's own duration. **Change the frame duration** makes one frame per step, each set to the duration you give. |
 
 The window shows how many frames the fade makes and how long it runs. Steps in which
@@ -40,7 +41,7 @@ aseprite -b art.aseprite --script-param style=cyclic --script-param fade=in \
   --script "8-Bit Fade.lua" --save-as faded.aseprite
 ```
 
-Params: `fade` (in|out|both), `style`, `order` (bgr, brg, gbr, grb, rbg or rgb), `levels`
+Params: `fade` (in|out|both), `style`, `order` (bgr, brg, gbr, grb, rbg or rgb), `existing` (true|false), `levels`
 (4|8|16), `black` (true|false), `timing` (copies|duration), `duration` (ms per frame, with `timing=duration`),
 `copies` (frames per step).
 

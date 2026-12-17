@@ -14,6 +14,9 @@
 --
 -- Use: select a frame (or a range of frames: the fade in goes on the first, the fade
 -- out on the last), run File > Scripts > 8-Bit Fade, pick the options, OK.
+-- With "Fade the existing frames" on, no frames are added: the fade is applied to the
+-- frames of the animation as they are (the selected frames, or all of them if only one
+-- is selected), each keeping its own artwork.
 -- Needs an RGB sprite. Layers that are hidden are left alone.
 --
 -- From the command line:
@@ -21,6 +24,7 @@
 --     --script "8-Bit Fade.lua" --save-as faded.aseprite
 -- Params: fade (in|out|both), style (uniform|sequential|cyclic|priority),
 --         order (bgr|brg|gbr|grb|rbg|rgb; first letter moves first when fading in),
+--         existing (true|false: fade the existing frames instead of adding any),
 --         levels (4|8|16), black (true|false: include the all-black frame),
 --         timing (copies|duration), duration (ms per frame, with timing=duration),
 --         copies (frames per step; each keeps the frame's own duration).
@@ -287,6 +291,75 @@ function M.apply(sprite, frameNumber, plan, levels)
   return first
 end
 
+-- Fading frames that already exist instead of adding frames. Frames firstF..lastF keep
+-- their own artwork; a fade in changes the first frames, a fade out the last ones
+-- (both for "both"). Each step takes `copies` frames. If there are fewer frames than
+-- steps, some steps are skipped. Returns a plan, or nil and a message.
+local function frameStates(list, copies, available)
+  local n = #list
+  local maxSteps = math.max(1, available // copies)
+  local picked = {}
+  if n <= maxSteps then
+    picked = list
+  else
+    for m = 1, maxSteps do
+      picked[m] = list[maxSteps == 1 and 1 or 1 + math.floor((m - 1) * (n - 1) / (maxSteps - 1) + 0.5)]
+    end
+  end
+  local out = {}
+  for _, j in ipairs(picked) do
+    for _ = 1, copies do
+      if #out < available then out[#out + 1] = j end
+    end
+  end
+  return out
+end
+
+function M.planExisting(sprite, firstF, lastF, p)
+  if sprite.colorMode ~= ColorMode.RGB then
+    return nil, "8-Bit Fade needs an RGB sprite. Use Sprite > Color Mode > RGB Color first."
+  end
+  local perFrame, all = {}, {}
+  for fn = firstF, lastF do
+    perFrame[fn] = M.sources(sprite, fn)
+    for _, src in ipairs(perFrame[fn]) do all[#all + 1] = src end
+  end
+  local targets, index = M.colorsOf(all, p.levels)
+  if #targets == 0 then return nil, "These frames have nothing visible to fade." end
+  local states = M.fade(targets, p.style, p.order, p.levels)
+  if #states < 2 then return nil, "These frames are all black, so there is nothing to fade." end
+  local list = {}
+  for j = p.black and 1 or 2, #states - 1 do list[#list + 1] = j end
+  local copies = math.max(1, p.copies or 1)
+  local n = lastF - firstF + 1
+  local inAvail = p.fade == "in" and n or p.fade == "both" and n // 2 or 0
+  local outAvail = p.fade == "out" and n or p.fade == "both" and n // 2 or 0
+  local assign, changed = {}, 0
+  for k, j in ipairs(frameStates(list, copies, inAvail)) do
+    assign[firstF + k - 1] = j
+    changed = changed + 1
+  end
+  local rev = {}
+  for i = #list, 1, -1 do rev[#rev + 1] = list[i] end
+  local outs = frameStates(rev, copies, outAvail)
+  for k, j in ipairs(outs) do
+    assign[lastF - #outs + k] = j
+    changed = changed + 1
+  end
+  return { perFrame = perFrame, assign = assign, states = states, index = index,
+           changed = changed }
+end
+
+function M.applyExisting(sprite, plan, levels)
+  app.transaction("8-Bit Fade", function()
+    for fn, j in pairs(plan.assign) do
+      for _, src in ipairs(plan.perFrame[fn]) do
+        replaceCel(sprite, src, fn, M.render(src.image, plan.states[j], plan.index, levels))
+      end
+    end
+  end)
+end
+
 if FADE_AS_LIBRARY then return M end
 
 ---------------------------------------------------------------------------
@@ -334,7 +407,21 @@ local function targets(mode)
   return { { mode = mode, frame = firstF } }
 end
 
+-- The frames "existing frames" mode works on: the selection, or else every frame.
+local spanFirst, spanLast = firstF, lastF
+if firstF == lastF then spanFirst, spanLast = 1, #sprite.frames end
+
 local function run(p)
+  if p.existing then
+    local plan, err = M.planExisting(sprite, spanFirst, spanLast, p)
+    if not plan then
+      if app.isUIAvailable then app.alert(err) else print(err) end
+      return
+    end
+    M.applyExisting(sprite, plan, p.levels)
+    app.refresh()
+    return
+  end
   local plans = {}
   for i, t in ipairs(targets(p.fade)) do
     local q = {}
@@ -367,6 +454,7 @@ local function paramsFromCommandLine()
   if not oneOf(levels, M.LEVELS) then error("levels must be 4, 8 or 16") end
   return { fade = oneOf(params.fade, { "in", "out", "both" }) and params.fade or "in", style = style, order = order,
            levels = levels, black = boolParam(params.black, true),
+           existing = boolParam(params.existing, false),
            timing = params.timing or "copies",
            duration = params.timing == "duration" and tonumber(params.duration) or defaultMs,
            copies = tonumber(params.copies) or 1 }
@@ -404,8 +492,8 @@ local function fromDialog()
            style = M.STYLES[indexOf(styleNames, d.style)],
            order = M.ORDERS[indexOf(orderNames, d.order)],
            levels = M.LEVELS[indexOf(levelNames, d.levels)],
-           black = d.black,
-           timing = copies and "copies" or "duration",
+           black = d.black, existing = d.existing,
+           timing = (copies or d.existing) and "copies" or "duration",
            duration = copies and defaultMs or math.max(1, math.floor(d.duration + 0.5)),
            copies = math.max(1, math.floor(d.copies + 0.5)) }
 end
@@ -418,6 +506,19 @@ local function update()
   dlg:modify{ id = "order", visible = p.style ~= "uniform" }
   dlg:modify{ id = "copies", visible = p.timing == "copies" }
   dlg:modify{ id = "duration", visible = p.timing == "duration" }
+  dlg:modify{ id = "timing", visible = not p.existing }
+  if p.existing then
+    local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), p.fade, p.copies,
+      spanFirst, spanLast }, "|")
+    if not counts[key] then
+      local plan = M.planExisting(sprite, spanFirst, spanLast, p)
+      counts[key] = plan and plan.changed or 0
+    end
+    dlg:modify{ id = "where", text = string.format("Fade %s across frames %d to %d", p.fade == "both" and "in and out" or p.fade, spanFirst, spanLast) }
+    dlg:modify{ id = "info", text = counts[key] == 0 and "Nothing to fade."
+      or string.format("%d frames change, none added", counts[key]) }
+    return
+  end
   local frames, seconds, where = 0, 0, {}
   for _, t in ipairs(targets(p.fade)) do
     local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), t.mode, t.frame }, "|")
@@ -449,10 +550,12 @@ dlg:combobox{ id = "levels", label = "Levels", options = levelNames, option = le
            onchange = update }
 dlg:check{ id = "black", text = "Include the all-black frame", selected = true,
            onclick = update }
+dlg:check{ id = "existing", text = "Fade the existing frames (add none)", selected = false,
+           onclick = update }
 dlg:separator{ text = "Timing" }
 dlg:combobox{ id = "timing", label = "More time by", options = TIMING_OPTIONS,
            option = TIMING_OPTIONS[1], onchange = update }
-dlg:number{ id = "copies", label = "Frames per step", text = "2", decimals = 0,
+dlg:number{ id = "copies", label = "Frames per step", text = "1", decimals = 0,
             onchange = update }
 dlg:number{ id = "duration", label = "Frame (ms)", text = tostring(defaultMs), decimals = 0,
             visible = false, onchange = update }

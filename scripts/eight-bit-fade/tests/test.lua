@@ -118,6 +118,54 @@ check("out ends black", s5.layers[1]:cel(8).image:getPixel(0, 0) == pc.rgba(0, 0
 app.undo()
 check("one undo", #s5.frames == 2, "got " .. #s5.frames)
 
+-- Existing frames: 6 frames, each with its own white pixel (x = frame - 1), frames 5 and 6 linked.
+local s6 = Sprite(8, 2, ColorMode.RGB)
+s6.cels[1].image = Image(8, 2, ColorMode.RGB)
+s6.cels[1].image:drawPixel(0, 0, WHITE)
+for f = 2, 6 do
+  s6:newEmptyFrame(f)
+  local im = Image(8, 2, ColorMode.RGB)
+  im:drawPixel(f - 1, 0, WHITE)
+  s6:newCel(s6.layers[1], f, im, Point(0, 0))
+end
+local function v6(f, x) return s6.layers[1]:cel(f).image:getPixel(x, 0) end
+local function base(fade, copies)
+  return { fade = fade, style = "uniform", order = "bgr", levels = 4, black = true,
+           timing = "copies", copies = copies or 1 }
+end
+local ex = M.planExisting(s6, 1, 6, base("in"))
+check("existing: changed", ex and ex.changed == 3, tostring(ex and ex.changed))
+M.applyExisting(s6, ex, 4)
+check("existing: frames kept", #s6.frames == 6)
+check("existing: first black, own art", v6(1, 0) == pc.rgba(0, 0, 0, 255))
+check("existing: second dim", v6(2, 1) == pc.rgba(85, 85, 85, 255), tostring(v6(2, 1)))
+check("existing: fourth untouched", v6(4, 3) == WHITE)
+check("existing: sixth untouched", v6(6, 5) == WHITE)
+app.undo()
+check("existing: undo", v6(1, 0) == WHITE)
+
+-- Out on the last frames, and both ends of 6 frames (3 + 3, 3 steps each).
+local exo = M.planExisting(s6, 1, 6, base("out"))
+M.applyExisting(s6, exo, 4)
+check("out: last black", v6(6, 5) == pc.rgba(0, 0, 0, 255))
+check("out: before last dim", v6(5, 4) == pc.rgba(85, 85, 85, 255), tostring(v6(5, 4)))
+check("out: 4th is 170", v6(4, 3) == pc.rgba(170, 170, 170, 255), tostring(v6(4, 3)))
+check("out: 3rd untouched", v6(3, 2) == WHITE)
+app.undo()
+local exb = M.planExisting(s6, 1, 6, base("both"))
+check("both: changed", exb.changed == 6, tostring(exb.changed))
+M.applyExisting(s6, exb, 4)
+check("both: first black", v6(1, 0) == pc.rgba(0, 0, 0, 255))
+check("both: last black", v6(6, 5) == pc.rgba(0, 0, 0, 255))
+app.undo()
+-- Fewer frames than steps: 2 frames, 3 steps, fade in keeps first and last of them.
+local exs = M.planExisting(s6, 1, 2, base("in"))
+check("sampled: 2 frames", exs.changed == 2 and exs.assign[1] == 1 and exs.assign[2] == 3,
+      tostring(exs.assign[1]) .. "," .. tostring(exs.assign[2]))
+-- Two frames per step.
+local ex2 = M.planExisting(s6, 1, 6, base("in", 2))
+check("copies per step", ex2.changed == 6 and ex2.assign[1] == 1 and ex2.assign[2] == 1 and ex2.assign[3] == 2)
+
 -- Indexed sprites are refused.
 local s3 = Sprite(2, 2, ColorMode.INDEXED)
 local plan3, err = M.plan(s3, 1, p)
