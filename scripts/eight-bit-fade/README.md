@@ -11,19 +11,20 @@ copies the selected frame once per step and sets each copy's colors for that ste
 
 | Option | What it does |
 | --- | --- |
-| Fade | **In** goes from black to the frame, which stays as the last frame. **Out** goes from the frame, which stays first, to black. |
+| Fade | **In** goes from black to the frame, which stays as the last frame. **Out** goes from the frame, which stays first, to black. **In, then out** does both, with the frame in the middle. |
 | Style | **Uniform** (Castle of Illusion): all three channels step together, 3 steps. **Sequential** (Ninja Gaiden): one channel finishes, then the next. **Cyclic** (Master of Darkness): one level of each channel in turn, less blue tint than sequential. **Priority** (Phantasy Star): every color starts with the first channel it contains, so colors without blue still start moving right away. |
 | Order | Which channel moves first when fading in (Blue, Green, Red by default; fading out runs the other way). Sequential, cyclic and priority use it. Try Red first for a red sunset. |
 | Levels | 4 (Master System), 8 or 16 levels per channel. |
 | Include the all-black frame | The start of a fade in, or the end of a fade out. |
-| More time by | **Change the frame duration** sets every new frame to the duration you give. **Repeat each step** makes 2, 3, … frames per step (each at the duration you give). |
+| More time by | **Repeat each step** (the default) makes 2, 3, … frames per step, each keeping the selected frame's own duration. **Change the frame duration** makes one frame per step, each set to the duration you give. |
 
 The window shows how many frames the fade makes and how long it runs. Steps in which
 nothing changes (for example blue steps in an image with no blue) are skipped.
 
 Only visible image layers change. Transparent pixels stay transparent. Intermediate
 steps use the colors rounded to the chosen levels; the original frame keeps its exact
-colors. The whole fade is one undo step.
+colors. Linked cels are fine: every new frame gets its own cels, so other frames sharing a cel
+with the selected frame are not changed. The whole fade is one undo step.
 
 ## Command line
 
@@ -32,8 +33,8 @@ aseprite -b art.aseprite --script-param style=cyclic --script-param fade=in \
   --script "8-Bit Fade.lua" --save-as faded.aseprite
 ```
 
-Params: `fade` (in|out), `style`, `order` (bgr, brg, gbr, grb, rbg or rgb), `levels`
-(4|8|16), `black` (true|false), `timing` (duration|copies), `duration` (ms per frame),
+Params: `fade` (in|out|both), `style`, `order` (bgr, brg, gbr, grb, rbg or rgb), `levels`
+(4|8|16), `black` (true|false), `timing` (copies|duration), `duration` (ms per frame, with `timing=duration`),
 `copies` (frames per step).
 
 ## Tests

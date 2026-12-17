@@ -18,10 +18,11 @@
 -- From the command line:
 --   aseprite -b art.aseprite --script-param style=cyclic --script-param fade=in \
 --     --script "8-Bit Fade.lua" --save-as faded.aseprite
--- Params: fade (in|out), style (uniform|sequential|cyclic|priority),
+-- Params: fade (in|out|both), style (uniform|sequential|cyclic|priority),
 --         order (bgr|brg|gbr|grb|rbg|rgb; first letter moves first when fading in),
 --         levels (4|8|16), black (true|false: include the all-black frame),
---         timing (duration|copies), duration (ms per frame), copies (frames per step).
+--         timing (copies|duration), duration (ms per frame, with timing=duration),
+--         copies (frames per step; each keeps the frame's own duration).
 --
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
@@ -129,17 +130,18 @@ function M.fade(targets, style, order, levels)
   return frames
 end
 
--- The order the steps play in. `fadeIn` is true to fade in. Entries are numbers
+-- The order the steps play in. `mode` is "in", "out" or "both" (in, then out). Entries are numbers
 -- (a state of M.fade's result) or "original" for the untouched frame.
-function M.playback(stateCount, fadeIn, withBlack)
+function M.playback(stateCount, mode, withBlack)
   local last = stateCount - 1 -- the states before the full-color one
+  local first = withBlack and 1 or 2
   local list = {}
-  if fadeIn then
-    for j = withBlack and 1 or 2, last do list[#list + 1] = j end
-    list[#list + 1] = "original"
-  else
-    list[1] = "original"
-    for j = last, withBlack and 1 or 2, -1 do list[#list + 1] = j end
+  if mode == "in" or mode == "both" then
+    for j = first, last do list[#list + 1] = j end
+  end
+  list[#list + 1] = "original"
+  if mode == "out" or mode == "both" then
+    for j = last, first, -1 do list[#list + 1] = j end
   end
   return list
 end
@@ -168,7 +170,10 @@ function M.sources(sprite, frameNumber)
   local out = {}
   for _, layer in ipairs(visibleImageLayers(sprite)) do
     local cel = layer:cel(frameNumber)
-    if cel then out[#out + 1] = { layer = layer, image = Image(cel.image) } end
+    if cel then
+      out[#out + 1] = { layer = layer, image = Image(cel.image), position = cel.position,
+                        opacity = cel.opacity, zIndex = cel.zIndex }
+    end
   end
   return out
 end
@@ -232,10 +237,20 @@ function M.plan(sprite, frameNumber, p)
   if #targets == 0 then return nil, "This frame has nothing visible to fade." end
   local states = M.fade(targets, p.style, p.order, p.levels)
   if #states < 2 then return nil, "This frame is all black, so there is nothing to fade." end
-  local list = M.playback(#states, p.fadeIn, p.black)
+  local list = M.playback(#states, p.fade, p.black)
   local copies = p.timing == "copies" and math.max(1, p.copies) or 1
   return { sources = sources, index = index, states = states, list = list,
            copies = copies, frames = #list * copies, duration = p.duration }
+end
+
+-- Puts an independent cel with `img` in layer/frame. Copied frames can share their cel
+-- with the original (linked cels), and changing a shared cel would change both.
+local function replaceCel(sprite, s, fn, img)
+  local old = s.layer:cel(fn)
+  if old then sprite:deleteCel(old) end
+  local cel = sprite:newCel(s.layer, fn, Image(img), s.position)
+  cel.opacity = s.opacity
+  cel.zIndex = s.zIndex
 end
 
 -- Adds the frames and fades them. One undo step. Returns the first frame of the fade.
@@ -256,8 +271,11 @@ function M.apply(sprite, frameNumber, plan, levels)
             img = M.render(s.image, plan.states[item], plan.index, levels)
             rendered[item][si] = img
           end
-          local cel = s.layer:cel(fn)
-          if cel then cel.image = Image(img) end
+          replaceCel(sprite, s, fn, img)
+        end
+      else
+        if i > 0 or plan.list[1] ~= "original" then
+          for _, s in ipairs(plan.sources) do replaceCel(sprite, s, fn, s.image) end
         end
       end
       sprite.frames[fn].duration = plan.duration / 1000
@@ -310,10 +328,10 @@ local function paramsFromCommandLine()
   if not oneOf(style, M.STYLES) then error("style must be one of " .. table.concat(M.STYLES, ", ")) end
   if not oneOf(order, M.ORDERS) then error("order must be one of " .. table.concat(M.ORDERS, ", ")) end
   if not oneOf(levels, M.LEVELS) then error("levels must be 4, 8 or 16") end
-  return { fadeIn = (params.fade or "in") ~= "out", style = style, order = order,
+  return { fade = oneOf(params.fade, { "in", "out", "both" }) and params.fade or "in", style = style, order = order,
            levels = levels, black = boolParam(params.black, true),
-           timing = params.timing or "duration",
-           duration = tonumber(params.duration) or defaultMs,
+           timing = params.timing or "copies",
+           duration = params.timing == "duration" and tonumber(params.duration) or defaultMs,
            copies = tonumber(params.copies) or 1 }
 end
 
@@ -328,8 +346,9 @@ if sprite.colorMode ~= ColorMode.RGB then
 end
 
 local dlg = Dialog("8-Bit Fade")
-local FADE_OPTIONS = { "In, from black", "Out, to black" }
-local TIMING_OPTIONS = { "Change the frame duration", "Repeat each step" }
+local FADE_OPTIONS = { "In, from black", "Out, to black", "In, then out" }
+local FADE_MODES = { "in", "out", "both" }
+local TIMING_OPTIONS = { "Repeat each step", "Change the frame duration" }
 local styleNames, levelNames, orderNames = {}, {}, {}
 for _, s in ipairs(M.STYLES) do styleNames[#styleNames + 1] = M.STYLE_NAMES[s] end
 for _, l in ipairs(M.LEVELS) do
@@ -343,13 +362,14 @@ end
 
 local function fromDialog()
   local d = dlg.data
-  return { fadeIn = d.fade == FADE_OPTIONS[1],
+  local copies = d.timing == TIMING_OPTIONS[1]
+  return { fade = FADE_MODES[indexOf(FADE_OPTIONS, d.fade)],
            style = M.STYLES[indexOf(styleNames, d.style)],
            order = M.ORDERS[indexOf(orderNames, d.order)],
            levels = M.LEVELS[indexOf(levelNames, d.levels)],
            black = d.black,
-           timing = d.timing == TIMING_OPTIONS[2] and "copies" or "duration",
-           duration = math.max(1, math.floor(d.duration + 0.5)),
+           timing = copies and "copies" or "duration",
+           duration = copies and defaultMs or math.max(1, math.floor(d.duration + 0.5)),
            copies = math.max(1, math.floor(d.copies + 0.5)) }
 end
 
@@ -360,9 +380,10 @@ local function update()
   local d = dlg.data
   dlg:modify{ id = "order", visible = p.style ~= "uniform" }
   dlg:modify{ id = "copies", visible = p.timing == "copies" }
-  local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), tostring(p.fadeIn) }, "|")
+  dlg:modify{ id = "duration", visible = p.timing == "duration" }
+  local key = table.concat({ p.style, p.order, p.levels, tostring(p.black), p.fade }, "|")
   if not counts[key] then
-    local plan = M.plan(sprite, frameNumber, { fadeIn = p.fadeIn, style = p.style, order = p.order,
+    local plan = M.plan(sprite, frameNumber, { fade = p.fade, style = p.style, order = p.order,
       levels = p.levels, black = p.black, timing = "duration", copies = 1, duration = 1 })
     counts[key] = plan and #plan.list or 0
   end
@@ -386,9 +407,9 @@ dlg:check{ id = "black", text = "Include the all-black frame", selected = true,
 dlg:separator{ text = "Timing" }
 dlg:combobox{ id = "timing", label = "More time by", options = TIMING_OPTIONS,
            option = TIMING_OPTIONS[1], onchange = update }
-dlg:number{ id = "duration", label = "Frame (ms)", text = tostring(defaultMs), decimals = 0,
-            onchange = update }
 dlg:number{ id = "copies", label = "Frames per step", text = "2", decimals = 0,
+            onchange = update }
+dlg:number{ id = "duration", label = "Frame (ms)", text = tostring(defaultMs), decimals = 0,
             visible = false, onchange = update }
 dlg:label{ id = "info", text = " " }
 dlg:button{ id = "ok", text = "Fade", focus = true }

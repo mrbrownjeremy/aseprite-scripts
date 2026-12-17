@@ -36,10 +36,10 @@ check("idle steps dropped", #g == 7, "got " .. #g .. " states: " .. str(g, 1))
 
 -- Playback order.
 local function join(l) local t = {} for i, v in ipairs(l) do t[i] = tostring(v) end return table.concat(t, ",") end
-check("fade in", join(M.playback(4, true, true)) == "1,2,3,original", join(M.playback(4, true, true)))
-check("fade in no black", join(M.playback(4, true, false)) == "2,3,original")
-check("fade out", join(M.playback(4, false, true)) == "original,3,2,1")
-check("fade out no black", join(M.playback(4, false, false)) == "original,3,2")
+check("fade in", join(M.playback(4, "in", true)) == "1,2,3,original", join(M.playback(4, "in", true)))
+check("fade in no black", join(M.playback(4, "in", false)) == "2,3,original")
+check("fade out", join(M.playback(4, "out", true)) == "original,3,2,1")
+check("fade out no black", join(M.playback(4, "out", false)) == "original,3,2")
 
 -- Whole sprite: two layers, one hidden, one transparent pixel.
 local WHITE = pc.rgba(255, 255, 255, 255)
@@ -47,7 +47,7 @@ local s = Sprite(4, 4, ColorMode.RGB)
 local img = Image(4, 4, ColorMode.RGB)
 for x = 0, 3 do img:drawPixel(x, 0, WHITE) end
 s.cels[1].image = img
-local p = { fadeIn = true, style = "uniform", order = "bgr", levels = 4, black = true,
+local p = { fade = "in", style = "uniform", order = "bgr", levels = 4, black = true,
             timing = "duration", copies = 1, duration = 80 }
 local plan = M.plan(s, 1, p)
 check("plan", plan and plan.frames == 4, "frames " .. tostring(plan and plan.frames))
@@ -66,7 +66,7 @@ check("undo", #s.frames == 1, "got " .. #s.frames)
 -- Fade out, repeat each step 2x: 4 states x 2 frames.
 local s2 = Sprite(4, 4, ColorMode.RGB)
 s2.cels[1].image = Image(img)
-local plan2 = M.plan(s2, 1, { fadeIn = false, style = "uniform", order = "bgr", levels = 4,
+local plan2 = M.plan(s2, 1, { fade = "out", style = "uniform", order = "bgr", levels = 4,
   black = true, timing = "copies", copies = 2, duration = 50 })
 M.apply(s2, 1, plan2, 4)
 check("copies count", #s2.frames == 8, "got " .. #s2.frames)
@@ -76,6 +76,24 @@ check("out ends black", px2(7) == pc.rgba(0, 0, 0, 255) and px2(8) == pc.rgba(0,
 check("out middle", px2(3) == pc.rgba(170, 170, 170, 255), tostring(px2(3)))
 -- A linked copy of the original must not have been changed with the others.
 check("original untouched", px2(1) == WHITE and px2(2) == WHITE)
+
+check("both", join(M.playback(4, "both", true)) == "1,2,3,original,3,2,1", join(M.playback(4, "both", true)))
+
+-- Linked cels: frame 1 and 2 share a cel; fading frame 1 must leave frame 2 as it was.
+local s4 = Sprite(4, 4, ColorMode.RGB)
+s4.cels[1].image = Image(img)
+s4:newFrame(1)
+app.range.frames = { s4.frames[1], s4.frames[2] }
+app.command.LinkCels()
+local linked = s4.layers[1]:cel(2).image:getPixel(0, 0) == WHITE
+local plan4 = M.plan(s4, 1, p)
+M.apply(s4, 1, plan4, 4)
+-- Frames 1-4 are the fade, 5 is the old frame 2.
+check("linked: fade starts black", s4.layers[1]:cel(1).image:getPixel(0, 0) == pc.rgba(0, 0, 0, 255))
+check("linked: last is original", s4.layers[1]:cel(4).image:getPixel(0, 0) == WHITE)
+check("linked: old frame 2 untouched", s4.layers[1]:cel(5).image:getPixel(0, 0) == WHITE)
+check("linked: count", #s4.frames == 5, "got " .. #s4.frames)
+print("linked setup worked: " .. tostring(linked))
 
 -- Indexed sprites are refused.
 local s3 = Sprite(2, 2, ColorMode.INDEXED)
