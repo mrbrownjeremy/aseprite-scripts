@@ -31,14 +31,13 @@ function M.get()
   return app.preferences.experimental.nonactive_layers_opacity
 end
 
--- Sets Aseprite's setting and redraws. The editor reads nonactive_layers_opacity;
--- preview windows read the _preview copy, which the Preferences dialog also keeps
--- in step, so both are set.
+-- Sets Aseprite's setting and redraws. Only the editor's value is set; the Preview
+-- window has its own copy (nonactive_layers_opacity_preview), left alone, as the
+-- Preferences slider does.
 function M.set(value)
   value = math.max(0, math.min(FULL, math.floor((tonumber(value) or FULL) + 0.5)))
   local exp = app.preferences.experimental
   exp.nonactive_layers_opacity = value
-  exp.nonactive_layers_opacity_preview = value
   if app.isUIAvailable then app.refresh() end
   return value
 end

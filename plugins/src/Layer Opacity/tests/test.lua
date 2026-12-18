@@ -9,7 +9,9 @@ local ok, err = pcall(function()
   local function check(cond, msg) if not cond then error(msg, 2) end end
 
   check(M.set(49) == 49 and M.get() == 49, "set 49")
-  check(exp.nonactive_layers_opacity_preview == 49, "preview kept in step")
+  exp.nonactive_layers_opacity_preview = 200
+  M.set(50)
+  check(exp.nonactive_layers_opacity_preview == 200, "Preview window setting untouched")
   check(M.set(-5) == 0, "clamps below 0")
   check(M.set(999) == 255, "clamps above 255")
 

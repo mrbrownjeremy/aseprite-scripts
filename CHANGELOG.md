@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-18
+
+### Fixed
+
+- Layer Opacity: the buttons and the switch command no longer change the Preview
+  window's non-active layer opacity. Like the slider in Preferences, they affect the
+  editor only.
+
 ## 2026-12-16
 
 ### Added
