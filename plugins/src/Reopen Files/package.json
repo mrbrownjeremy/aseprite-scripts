@@ -1,0 +1,11 @@
+{
+  "name": "reopen-files",
+  "displayName": "Reopen Files",
+  "description": "Reopens the files that were open when you last quit Aseprite.",
+  "version": "1.0",
+  "author": { "name": "Jeremy Brown", "url": "https://github.com/mrbrownjeremy/aseprite-scripts" },
+  "contributors": [],
+  "license": "GPL-3.0",
+  "categories": [ "Scripts" ],
+  "contributes": { "scripts": [ { "path": "./Reopen Files.lua" } ] }
+}

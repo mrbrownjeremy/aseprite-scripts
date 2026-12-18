@@ -2,6 +2,12 @@
 
 ## 2026-12-18
 
+### Added
+
+- Reopen Files: a new extension that reopens the files that were open when you last quit
+  Aseprite, in the same order and with the same one in front. Unsaved sprites can't be
+  restored; moved or deleted files are skipped.
+
 ### Fixed
 
 - Layer Opacity: the buttons and the switch command no longer change the Preview
