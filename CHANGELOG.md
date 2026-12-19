@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-19
+
+### Added
+
+- Theme Editor: a new script for editing a theme's icons and frames. It opens the current
+  theme's sheet (making your own named copy first when it's a built-in theme), shows a
+  preview of the interface drawn from the sheet that updates as you draw, saves the sheet
+  as a new theme, and reloads the theme so the real interface shows your changes. The
+  preview can also be put in a new sprite.
+
 ## 2026-12-18
 
 ### Added
