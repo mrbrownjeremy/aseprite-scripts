@@ -56,6 +56,10 @@ versions (`docs/aseprite/api/Changes.md`).
   toggles one per row (Aseprite puts consecutive label-less widgets side by side, so
   call `dlg:newrow()` after each one), keep labels and option names short, and don't
   put long sentences in a label. Buttons (OK/Cancel) may share a row.
+- Never use `|` in text the user sees (window titles, labels, buttons, options, alerts) unless
+  asked for: in Aseprite's font it looks too much like `l` and `I`. To divide two parts of a
+  title or label, use ` --- `. Don't use an em-dash there: Aseprite's font doesn't have one
+  (its sheet stops around U+049F), so it gets drawn in Arial.
 - Check for a sprite, an image layer, an unlocked layer, and (where needed) a selection,
   and say what's missing with `app.alert`.
 - Handle RGB, grayscale and indexed color modes when reading/writing raw pixels, and the

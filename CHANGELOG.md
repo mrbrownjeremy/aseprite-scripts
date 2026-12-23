@@ -8,6 +8,11 @@
   Non-active Layer Opacity buttons in one long, single-row window. The current opacity's
   button looks pressed in. Running it again closes it.
 
+### Changed
+
+- Color and Opacity Strip: the two parts of the window's title are divided by `---` instead of `|`,
+  which is easier to read in Aseprite's font.
+
 ### Fixed
 
 - Layer Opacity 1.1: the window can no longer get lost off screen. After switching from a

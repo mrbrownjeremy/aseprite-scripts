@@ -101,7 +101,7 @@ local function readState()
 	else
 		title = "Color for " .. #list .. " " .. kind .. (#list == 1 and "" or "s")
 	end
-	title = title .. " | Layer opacity"
+	title = title .. " --- Layer opacity"
 	return title .. table.concat(parts)
 end
 
