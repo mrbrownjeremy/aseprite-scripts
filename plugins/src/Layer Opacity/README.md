@@ -10,6 +10,8 @@ It adds two items to the **View** menu:
   They set the opacity to 0, 32, 64, 128 and 255; F is full, where other layers look normal.
   Changes show at once in every open sprite. The window stays open while you draw and
   reopens where you left it. Close it with its ✕. For any other value, use Preferences.
+  If the main window has gotten smaller (after switching displays, say), the window moves
+  back inside it, both when it opens and while it's open.
 - **Switch Non-active Layer Opacity** flips between full (255, other layers look normal) and
   the last lower value you used (128 the first time).
 

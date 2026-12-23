@@ -23,6 +23,16 @@ local ok, err = pcall(function()
   M.set(255)
   check(M.switch(fresh) == 128, "switch with nothing remembered uses 128")
 
+  -- A window left at the far right of a big display comes back inside a smaller one.
+  local x, y = M.fit(1955, 71, 238, 80, 1728, 1051)
+  check(x == 1490 and y == 71, "off the right edge")
+  x, y = M.fit(-300, 2000, 238, 80, 1728, 1051)
+  check(x == 0 and y == 971, "off the left and bottom edges")
+  x, y = M.fit(100, 200, 238, 80, 1728, 1051)
+  check(x == 100 and y == 200, "already inside: not moved")
+  x, y = M.fit(50, 50, 238, 80, 200, 60)
+  check(x == 0 and y == 0, "main window smaller than the window")
+
   -- The extension registers both commands in the View menu.
   local cmds = {}
   local fake = { preferences = {} }

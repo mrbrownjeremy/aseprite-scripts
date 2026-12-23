@@ -53,7 +53,23 @@ function M.switch(store)
   return M.set(store.dim or DEFAULT_DIM)
 end
 
+-- Where a window at x, y has to go to sit fully inside the main window. The main
+-- window can be smaller than when the place was saved, e.g. after switching displays.
+function M.fit(x, y, width, height, mainWidth, mainHeight)
+  return math.max(0, math.min(x, mainWidth - width)),
+         math.max(0, math.min(y, mainHeight - height))
+end
+
 local dialog -- the open window, if any
+
+-- Moves the window to x, y, or as near as fits inside the main window.
+local function place(dlg, x, y)
+  local b = dlg.bounds
+  local nx, ny = M.fit(x, y, b.width, b.height, app.window.width, app.window.height)
+  if nx ~= b.x or ny ~= b.y then
+    dlg.bounds = Rectangle(nx, ny, b.width, b.height)
+  end
+end
 
 -- Saves the window's place as a plain table (plugin preferences can't hold a
 -- Rectangle).
@@ -70,10 +86,11 @@ local function showWindow(store)
     dialog:close()
   end
 
-  local dlg
+  local dlg, resizeListener
   dlg = Dialog{
     title = "Non-active Layer Opacity",
     onclose = function()
+      if resizeListener then app.window.events:off(resizeListener) end
       if dialog == dlg then
         saveBounds(store, dlg)
         dialog = nil
@@ -95,10 +112,11 @@ local function showWindow(store)
   dlg:show{ wait = false }
   -- Reopen where it was last left, at its own natural size.
   local b = store.bounds
-  if b then
-    local size = dlg.bounds
-    dlg.bounds = Rectangle(b.x, b.y, size.width, size.height)
-  end
+  if b then place(dlg, b.x, b.y) end
+  -- Keep it reachable when the main window shrinks while it's open.
+  resizeListener = app.window.events:on("resize", function()
+    place(dlg, dlg.bounds.x, dlg.bounds.y)
+  end)
 end
 
 function init(plugin)

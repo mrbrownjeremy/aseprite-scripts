@@ -132,7 +132,7 @@ end
 -- Aseprite tells scripts when the active sprite, layer or frame changes,
 -- but not when a timeline selection grows, so the window also checks a
 -- few times a second while it's open.
-local timer, siteListener
+local timer, siteListener, resizeListener
 
 dlg = Dialog{
 	title = "Change Color",
@@ -141,6 +141,7 @@ dlg = Dialog{
 		savePosition(dlg.bounds)
 		if timer then timer:stop() end
 		if siteListener then app.events:off(siteListener) end
+		if resizeListener then app.window.events:off(resizeListener) end
 	end,
 }
 
@@ -196,11 +197,19 @@ timer:start()
 ChangeColorPropertyDialog = dlg
 dlg:show{ wait = false }
 
--- Put the window back where it was, kept inside Aseprite's main window in
--- case that has shrunk since.
-if savedX then
+-- Moves the window to x, y, or as near as fits inside Aseprite's main window.
+local function place(x, y)
 	local b = dlg.bounds
-	local x = math.max(0, math.min(savedX, app.window.width - b.width))
-	local y = math.max(0, math.min(savedY, app.window.height - b.height))
-	dlg.bounds = Rectangle(x, y, b.width, b.height)
+	local nx = math.max(0, math.min(x, app.window.width - b.width))
+	local ny = math.max(0, math.min(y, app.window.height - b.height))
+	if nx ~= b.x or ny ~= b.y then
+		dlg.bounds = Rectangle(nx, ny, b.width, b.height)
+	end
 end
+
+-- Put the window back where it was, and keep it reachable if the main window
+-- shrinks while it's open (switching displays, for example).
+if savedX then place(savedX, savedY) end
+resizeListener = app.window.events:on("resize", function()
+	place(dlg.bounds.x, dlg.bounds.y)
+end)

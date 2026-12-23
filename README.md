@@ -5,6 +5,7 @@ Lua scripts for the pixel art and animation program [Aseprite](https://www.asepr
 | Script | What it does |
 | --- | --- |
 | [Change Color Property](scripts/change-color-property/) | A small window of color swatches that sets the timeline color of the selected layers or cels. |
+| [Color and Opacity Strip](scripts/color-opacity-strip/) | Change Color Property's swatches and the Layer Opacity buttons in one long, single-row window. |
 | [8-Bit Fade](scripts/eight-bit-fade/) | Fades the selected frame in from or out to black in stepped, console-style color levels, one new frame per step. |
 | [Theme Editor](scripts/theme-editor/) | Edit the current theme's sheet with a live preview of the interface, then save it as your own theme and load it. |
 | [Slope Tile](scripts/slope-tile/) | Builds a stair-stepped slope, straight or curved, from one flat terrain tile (up, down, hill or valley). |

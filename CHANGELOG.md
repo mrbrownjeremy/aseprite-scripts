@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-23
+
+### Added
+
+- Color and Opacity Strip: a new script that puts the Change Color Property swatches and the
+  Non-active Layer Opacity buttons in one long, single-row window. The current opacity's
+  button looks pressed in. Running it again closes it.
+
+### Fixed
+
+- Layer Opacity 1.1: the window can no longer get lost off screen. After switching from a
+  larger display to a smaller one it could reopen outside Aseprite's window, even after a
+  restart; it now always opens inside.
+- Layer Opacity and Change Color Property: if the main window shrinks while one of these is
+  open, it moves back inside.
+
 ## 2026-12-19
 
 ### Added
