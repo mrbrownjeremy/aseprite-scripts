@@ -21,7 +21,8 @@ Later saves and Apply go to the new theme. Aseprite only finds new themes when i
 so restart it once after making one; Apply says so and sets it as your theme for the
 restart.
 
-**Preview Image** puts the preview in a new sprite, at the window's zoom.
+**Preview Image** puts the preview in a new sprite, at the window's zoom, without the
+labels (Aseprite can't draw text into an image from a script without crashing).
 
 The window follows the active sprite: switch to any theme's `sheet.png` (one with a
 `theme.xml` next to it) and the preview shows that sheet.

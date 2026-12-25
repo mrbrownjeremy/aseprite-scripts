@@ -170,21 +170,32 @@ function M.source(spr, frame)
 end
 
 -- Draws a mock Aseprite window, built only from the sheet's parts and the
--- theme's colors, into a new 1x RGB image.
+-- theme's colors, into a new 1x RGB image. Returns the image and its labels
+-- ({ text, color, x, y [, w, h to center in] }), which the window draws on top.
+-- Plain image copies only: GraphicsContext:fillText on an image's context
+-- crashes Aseprite 1.3.18.6, so the image never goes through a context.
 function M.render(src)
   local out = Image(M.W, M.H, ColorMode.RGB)
-  local gc = out.context
-  gc.antialias = false
+  local labels = {}
   local P, img = src.parts, src.image
 
   local function col(id) return src.colors[id] or FALLBACK[id] or Color(255, 0, 255) end
-  local function fill(id, x, y, w, h)
-    gc.color = col(id); gc:fillRect(Rectangle(x, y, w, h))
+  local function px(c) return app.pixelColor.rgba(c.red, c.green, c.blue, c.alpha) end
+  local function rect(c, x, y, w, h)
+    local r = Rectangle(x, y, w, h):intersect(out.bounds)
+    if r.width > 0 and r.height > 0 then out:clear(r, px(c)) end
   end
+  local function fill(id, x, y, w, h) rect(col(id), x, y, w, h) end
   local function size(id)
     local p = P[id]
     if p then return p.bounds.width, p.bounds.height end
     return 0, 0
+  end
+  local function blit(srcRect, x, y, w, h)
+    local piece = Image(img, srcRect)
+    if not piece then return end
+    if w ~= piece.width or h ~= piece.height then piece:resize(w, h) end
+    out:drawImage(piece, Point(x, y))
   end
   -- A part at its own size; with w/h, a nine-slice part stretched to fit.
   local function part(id, x, y, w, h)
@@ -192,7 +203,7 @@ function M.render(src)
     if not p then return end
     local b, c = p.bounds, p.center
     if not w or not c then
-      gc:drawImage(img, b, Rectangle(x, y, b.width, b.height))
+      blit(b, x, y, b.width, b.height)
       return
     end
     local sx = { 0, c.x, c.x + c.width, b.width }
@@ -204,8 +215,7 @@ function M.render(src)
         local sw, sh = sx[i + 1] - sx[i], sy[j + 1] - sy[j]
         local dw, dh = dx[i + 1] - dx[i], dy[j + 1] - dy[j]
         if sw > 0 and sh > 0 and dw > 0 and dh > 0 then
-          gc:drawImage(img, Rectangle(b.x + sx[i], b.y + sy[j], sw, sh),
-                       Rectangle(x + dx[i], y + dy[j], dw, dh))
+          blit(Rectangle(b.x + sx[i], b.y + sy[j], sw, sh), x + dx[i], y + dy[j], dw, dh)
         end
       end
     end
@@ -215,12 +225,10 @@ function M.render(src)
     part(id, x + (w - iw) // 2, y + (h - ih) // 2)
   end
   local function text(s, colorId, x, y)
-    gc.color = col(colorId)
-    gc:fillText(s, x, y)
+    labels[#labels + 1] = { text = s, color = col(colorId), x = x, y = y }
   end
   local function textIn(s, colorId, x, y, w, h)
-    local m = gc:measureText(s)
-    text(s, colorId, x + (w - m.width) // 2, y + (h - m.height) // 2)
+    labels[#labels + 1] = { text = s, color = col(colorId), x = x, y = y, w = w, h = h }
   end
 
   local W, H = M.W, M.H
@@ -252,12 +260,12 @@ function M.render(src)
                      {101,85,97}, {96,160,80}, {80,120,200}, {230,180,60}, {150,130,117} }
   for i, c in ipairs(swatches) do
     local cx, cy = 3 + ((i - 1) % 2) * 10, midY + 3 + ((i - 1) // 2) * 9
-    gc.color = Color(c[1], c[2], c[3]); gc:fillRect(Rectangle(cx, cy, 10, 9))
+    rect(Color(c[1], c[2], c[3]), cx, cy, 10, 9)
   end
   part("colorbar_selection", 2, midY + 2, 12, 11)
   local fgY = midY + midH - 22
-  gc.color = Color(0, 0, 0); gc:fillRect(Rectangle(4, fgY, 12, 10))
-  gc.color = Color(255, 255, 255); gc:fillRect(Rectangle(10, fgY + 8, 12, 10))
+  rect(Color(0, 0, 0), 4, fgY, 12, 10)
+  rect(Color(255, 255, 255), 10, fgY + 8, 12, 10)
 
   -- Tools on the right.
   local tbW = 20
@@ -284,11 +292,10 @@ function M.render(src)
   for yy = 0, sh - 1, 4 do
     for xx = 0, sw - 1, 4 do
       local light = ((xx // 4) + (yy // 4)) % 2 == 0
-      gc.color = light and Color(204, 204, 204) or Color(170, 170, 170)
-      gc:fillRect(Rectangle(sx + xx, sy + yy, 4, 4))
+      rect(light and Color(204, 204, 204) or Color(170, 170, 170), sx + xx, sy + yy, 4, 4)
     end
   end
-  gc.color = Color(255, 85, 85); gc:fillRect(Rectangle(sx + 14, sy + 12, 20, 16))
+  rect(Color(255, 85, 85), sx + 14, sy + 12, 20, 16)
   part("mini_scrollbar_bg", edX + edW - 9, midY + 4, 6, midH - 12)
   part("mini_scrollbar_thumb", edX + edW - 9, midY + 14, 6, 20)
 
@@ -385,7 +392,7 @@ function M.render(src)
   for i, id in ipairs({ "ani_first", "ani_previous", "ani_play", "ani_next", "ani_last" }) do
     icon(id, W - 60 + (i - 1) * 9, H - 9, 9, 9)
   end
-  return out
+  return out, labels
 end
 
 function M.renderScaled(src, zoom)
@@ -507,7 +514,7 @@ if ThemeEditorDialog then ThemeEditorDialog:close() end
 
 local TITLE = "Theme Editor"
 local SETTINGS_FILE = app.fs.joinPath(app.fs.userConfigPath, "theme-editor.txt")
-local dlg, bound, boundId, siteId, preview, zoom, openDialog, place
+local dlg, bound, boundId, siteId, preview, labels, zoom, openDialog, place
 local reopening = false
 
 local function loadSettings()
@@ -549,7 +556,8 @@ end
 
 local function redraw()
   local spr = sheetSprite()
-  preview = spr and M.render(M.source(spr, app.frame)) or nil
+  if spr then preview, labels = M.render(M.source(spr, app.frame))
+  else preview, labels = nil, nil end
   if dlg then
     dlg:modify{ id = "theme", text = sheetLabel(spr) }
     dlg:modify{ id = "apply", enabled = spr ~= nil }
@@ -694,6 +702,16 @@ openDialog = function()
                 local gc = ev.context
                 if preview then
                   gc:drawImage(preview, preview.bounds, Rectangle(0, 0, M.W * zoom, M.H * zoom))
+                  for _, L in ipairs(labels) do
+                    local x, y = L.x * zoom, L.y * zoom
+                    if L.w then
+                      local m = gc:measureText(L.text)
+                      x = x + (L.w * zoom - m.width) // 2
+                      y = y + (L.h * zoom - m.height) // 2
+                    end
+                    gc.color = L.color
+                    gc:fillText(L.text, x, y)
+                  end
                 else
                   gc.color = app.theme.color.face
                   gc:fillRect(Rectangle(0, 0, gc.width, gc.height))

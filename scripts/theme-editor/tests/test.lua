@@ -85,4 +85,11 @@ local t = M.themeForDir(out, { ext })
 check("theme found", t and t.id == id)
 check("taken", M.nameProblem("Test Theme 1", ext) ~= nil)
 
+-- GraphicsContext:fillText on an image's context crashes Aseprite 1.3.18.6, so
+-- the only context the script may use is the window canvas's (ev.context).
+local code = read(dir .. "/../Theme Editor.lua")
+local _, contexts = code:gsub("[%w_]+%.context", "")
+local _, canvas = code:gsub("ev%.context", "")
+check("no image context", contexts == canvas, "the script draws through an image's context")
+
 if failures == 0 then print("All theme editor tests passed") end

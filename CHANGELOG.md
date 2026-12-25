@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-25
+
+### Fixed
+
+- Theme Editor: Edit Current no longer crashes Aseprite. The preview's labels are now drawn
+  in the window instead of into the preview image, which crashed Aseprite 1.3.18.6. Preview
+  Image now makes a sprite without the labels.
+
 ## 2026-12-23
 
 ### Added
