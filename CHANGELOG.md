@@ -13,8 +13,8 @@
 ### Added
 
 - Theme Editor: the preview now shows the focused cel in the timeline (the
-  `timeline_focused` part). When you edit a part the preview doesn't draw, the window names
-  it ("Not in preview: ..."), since the preview covers only some of the sheet's parts.
+  `timeline_focused` part). When you edit a part that's on another page, the window names it
+  and its page ("Not on this page: ...").
 
 ### Fixed
 
