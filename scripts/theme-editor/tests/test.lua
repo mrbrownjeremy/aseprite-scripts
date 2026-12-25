@@ -40,10 +40,24 @@ local s = M.source(spr)
 check("parts", s.parts.window and s.parts.window.center, "window part missing or not nine-slice")
 check("colors", s.colors.face ~= nil, "no face color read")
 
--- The preview draws something from the sheet, at the asked zoom.
-local img = M.renderScaled(s, 2)
-check("preview size", img.width == M.W * 2 and img.height == M.H * 2, img.width .. "x" .. img.height)
-check("preview not plain", not img:isPlain())
+-- Every page draws something from the sheet, at the asked zoom.
+for _, page in ipairs(M.PAGES) do
+  local img = M.renderScaled(s, 2, page.id)
+  check("size " .. page.id, img.width == page.w * 2 and img.height == page.h * 2, img.width .. "x" .. img.height)
+  check("drawn " .. page.id, not img:isPlain())
+  if app.params.out then img:saveAs(app.fs.joinPath(app.params.out, page.id .. ".png")) end
+end
+
+-- Between them, the pages show nearly every part of the sheet.
+local where = M.partPages(s)
+local total, shown, left = 0, 0, {}
+for name in pairs(s.parts) do
+  total = total + 1
+  if where[name] then shown = shown + 1 else left[#left + 1] = name end
+end
+table.sort(left)
+check("coverage", shown >= total - 2, shown .. " of " .. total .. " parts; not shown: " .. table.concat(left, ", "))
+check("active hidden layer", where.timeline_closed_eye_active == "Timeline")
 
 -- Editing an icon shows up in the preview.
 local eye = s.parts.timeline_open_eye_normal.bounds
@@ -68,7 +82,7 @@ local changed = M.changedParts(s.image, M.source(spr).image, s.parts)
 local hasEye = false
 for _, n in ipairs(changed) do if n == "timeline_open_eye_normal" then hasEye = true end end
 check("changed parts", hasEye, table.concat(changed, ","))
-check("missing text", M.missingText({ "a", "b", "c", "d" }) == "Not in preview: a, b and 2 more",
+check("missing text", M.missingText({ "a", "b", "c", "d" }) == "Not on this page: a, b and 2 more",
   M.missingText({ "a", "b", "c", "d" }))
 check("missing none", M.missingText({}) == "")
 

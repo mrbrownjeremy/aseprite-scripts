@@ -4,7 +4,9 @@
 --
 -- Aseprite already loads a theme sheet's parts (icons, button frames...) as
 -- slices when you open it, and writes moved or resized slices back to theme.xml
--- when you save. This window adds the rest:
+-- when you save. This window adds the rest. It opens the current theme's sheet
+-- by itself, and shows the preview one page at a time (Timeline, Tools,
+-- Controls, Main Window, Cursors) at the interface's own scale.
 --   Edit Current   opens the sheet of the theme you're using. The built-in
 --                  themes are never changed: you're asked for a name and get
 --                  your own copy first.
@@ -13,12 +15,12 @@
 --   Apply          saves the sheet and reloads the theme, so the real
 --                  interface shows your changes. A theme made in this session
 --                  needs one restart of Aseprite before it can load.
---   Preview Image  puts the preview in a new sprite.
+--   Preview Image  puts the shown page in a new sprite.
 -- The preview redraws each time the sheet changes.
 --
 -- From the command line:
 --   aseprite -b --script-param sheet=path/to/sheet.png --script-param out=preview.png \
---     [--script-param zoom=2] --script "Theme Editor.lua"
+--     [--script-param page=timeline] [--script-param zoom=2] --script "Theme Editor.lua"
 --   aseprite -b --script-param sheet=path/to/sheet.png --script-param name="My Theme" \
 --     [--script-param extensions=folder] --script "Theme Editor.lua"
 -- The first draws the preview to a PNG; the second saves the sheet as a new
@@ -27,8 +29,6 @@
 -- https://github.com/mrbrownjeremy/aseprite-scripts
 
 local M = {}
-
-M.W, M.H = 256, 200 -- preview size at 1x
 
 -- Files -----------------------------------------------------------------------
 
@@ -169,48 +169,45 @@ function M.source(spr, frame)
   return { image = img, parts = parts, colors = colors }
 end
 
--- Draws a mock Aseprite window, built only from the sheet's parts and the
--- theme's colors, into a new 1x RGB image. Returns the image and its labels
--- ({ text, color, x, y [, w, h to center in] }), which the window draws on top.
--- Plain image copies only: GraphicsContext:fillText on an image's context
--- crashes Aseprite 1.3.18.6, so the image never goes through a context.
-function M.render(src)
-  local out = Image(M.W, M.H, ColorMode.RGB)
-  local labels, used = {}, {}
-  local P, img = src.parts, src.image
+-- A drawing surface for one preview page: plain image copies only, since
+-- GraphicsContext:fillText on an image's context crashes Aseprite 1.3.18.6.
+-- Labels ({ text, color, x, y [, w, h to center in] }) are drawn by the window.
+local function surface(src, w, h)
+  local d = { out = Image(w, h, ColorMode.RGB), labels = {}, used = {}, W = w, H = h }
+  local P, img, out = src.parts, src.image, d.out
 
-  local function col(id) return src.colors[id] or FALLBACK[id] or Color(255, 0, 255) end
-  local function px(c) return app.pixelColor.rgba(c.red, c.green, c.blue, c.alpha) end
-  local function rect(c, x, y, w, h)
-    local r = Rectangle(x, y, w, h):intersect(out.bounds)
-    if r.width > 0 and r.height > 0 then out:clear(r, px(c)) end
+  function d.col(id) return src.colors[id] or FALLBACK[id] or Color(255, 0, 255) end
+  function d.rect(c, x, y, rw, rh)
+    local r = Rectangle(x, y, rw, rh):intersect(out.bounds)
+    if r.width > 0 and r.height > 0 then
+      out:clear(r, app.pixelColor.rgba(c.red, c.green, c.blue, c.alpha))
+    end
   end
-  local function fill(id, x, y, w, h) rect(col(id), x, y, w, h) end
-  local function size(id)
+  function d.fill(id, x, y, rw, rh) d.rect(d.col(id), x, y, rw, rh) end
+  function d.size(id)
     local p = P[id]
     if p then return p.bounds.width, p.bounds.height end
     return 0, 0
   end
-  local function blit(srcRect, x, y, w, h)
+  local function blit(srcRect, x, y, bw, bh)
     local piece = Image(img, srcRect)
     if not piece then return end
-    if w ~= piece.width or h ~= piece.height then piece:resize(w, h) end
+    if bw ~= piece.width or bh ~= piece.height then piece:resize(bw, bh) end
     out:drawImage(piece, Point(x, y))
   end
-  -- A part at its own size; with w/h, a nine-slice part stretched to fit.
-  local function part(id, x, y, w, h)
+  -- A part at its own size; with a width and height, a nine-slice part
+  -- stretched to fit (a plain part is stretched as a whole).
+  function d.part(id, x, y, pw, ph)
     local p = P[id]
     if not p then return end
-    used[id] = true
+    d.used[id] = true
     local b, c = p.bounds, p.center
-    if not w or not c then
-      blit(b, x, y, b.width, b.height)
-      return
-    end
+    if not pw then return blit(b, x, y, b.width, b.height) end
+    if not c then return blit(b, x, y, pw, ph) end
     local sx = { 0, c.x, c.x + c.width, b.width }
     local sy = { 0, c.y, c.y + c.height, b.height }
-    local dx = { 0, c.x, w - (b.width - c.x - c.width), w }
-    local dy = { 0, c.y, h - (b.height - c.y - c.height), h }
+    local dx = { 0, c.x, pw - (b.width - c.x - c.width), pw }
+    local dy = { 0, c.y, ph - (b.height - c.y - c.height), ph }
     for j = 1, 3 do
       for i = 1, 3 do
         local sw, sh = sx[i + 1] - sx[i], sy[j + 1] - sy[j]
@@ -221,180 +218,479 @@ function M.render(src)
       end
     end
   end
-  local function icon(id, x, y, w, h) -- centered in a box
-    local iw, ih = size(id)
-    part(id, x + (w - iw) // 2, y + (h - ih) // 2)
+  function d.icon(id, x, y, bw, bh) -- centered in a box
+    local iw, ih = d.size(id)
+    d.part(id, x + (bw - iw) // 2, y + (bh - ih) // 2)
   end
-  local function text(s, colorId, x, y)
-    labels[#labels + 1] = { text = s, color = col(colorId), x = x, y = y }
-  end
-  local function textIn(s, colorId, x, y, w, h)
-    labels[#labels + 1] = { text = s, color = col(colorId), x = x, y = y, w = w, h = h }
-  end
-
-  local W, H = M.W, M.H
-
-  -- Menu bar and tabs.
-  fill("face", 0, 0, W, H)
-  text("File Edit Sprite Layer Frame View", "text", 4, 1)
-  local tabY = 11
-  fill("workspace", 0, tabY, W, 17)
-  part("tab_active", 2, tabY, 70, 12)
-  text("sheet.png", "tab_active_text", 8, tabY + 2)
-  icon("tab_close_icon_active", 60, tabY, 10, 12)
-  part("tab_normal", 72, tabY, 58, 12)
-  text("untitled", "tab_normal_text", 78, tabY + 2)
-  icon("tab_modified_icon_normal", 118, tabY, 10, 12)
-  part("tab_bottom_active", 0, tabY + 12, W, 5)
-
-  -- Timeline height, so the editor knows where to stop.
-  local TB = 12
-  local rows = 4
-  local tlH = TB * (rows + 1) + 2
-  local tlY = H - 9 - tlH
-  local midY, midH = tabY + 17, tlY - (tabY + 17)
-
-  -- Color bar on the left.
-  local cbW = 26
-  fill("face", 0, midY, cbW, midH)
-  local swatches = { {0,0,0}, {255,255,255}, {255,85,85}, {255,235,182}, {124,144,159},
-                     {101,85,97}, {96,160,80}, {80,120,200}, {230,180,60}, {150,130,117} }
-  for i, c in ipairs(swatches) do
-    local cx, cy = 3 + ((i - 1) % 2) * 10, midY + 3 + ((i - 1) // 2) * 9
-    rect(Color(c[1], c[2], c[3]), cx, cy, 10, 9)
-  end
-  part("colorbar_selection", 2, midY + 2, 12, 11)
-  local fgY = midY + midH - 22
-  rect(Color(0, 0, 0), 4, fgY, 12, 10)
-  rect(Color(255, 255, 255), 10, fgY + 8, 12, 10)
-
-  -- Tools on the right.
-  local tbW = 20
-  local tbX = W - tbW
-  fill("face", tbX, midY, tbW, midH)
-  local tools = { "tool_rectangular_marquee", "tool_lasso", "tool_magic_wand", "tool_pencil",
-                  "tool_eraser", "tool_eyedropper", "tool_paint_bucket", "tool_line",
-                  "tool_rectangle", "tool_text", "tool_move" }
-  local ty = midY
-  for _, id in ipairs(tools) do
-    if ty + 16 > midY + midH then break end
-    part(id == "tool_pencil" and "toolbutton_hot" or "toolbutton_normal", tbX + 1, ty, 18, 16)
-    icon(id, tbX + 1, ty, 18, 16)
-    ty = ty + 16
-  end
-
-  -- Editor, with the sprite and a dialog on top.
-  local edX, edW = cbW, tbX - cbW
-  part("editor_selected", edX, midY, edW, midH)
-  fill("editor_face", edX + 3, midY + 3, edW - 6, midH - 6)
-  local sw, sh = 48, 40
-  local sx, sy = edX + 12, midY + 10
-  fill("editor_sprite_border", sx - 1, sy - 1, sw + 2, sh + 2)
-  for yy = 0, sh - 1, 4 do
-    for xx = 0, sw - 1, 4 do
-      local light = ((xx // 4) + (yy // 4)) % 2 == 0
-      rect(light and Color(204, 204, 204) or Color(170, 170, 170), sx + xx, sy + yy, 4, 4)
+  -- A row of parts at their own sizes, centered on a line; returns the end x.
+  function d.row(ids, x, y, h, gap)
+    for _, id in ipairs(ids) do
+      local iw = d.size(id)
+      d.icon(id, x, y, iw, h)
+      x = x + iw + (gap or 2)
     end
+    return x
   end
-  rect(Color(255, 85, 85), sx + 14, sy + 12, 20, 16)
-  part("mini_scrollbar_bg", edX + edW - 9, midY + 4, 6, midH - 12)
-  part("mini_scrollbar_thumb", edX + edW - 9, midY + 14, 6, 20)
-
-  local wx, wy, ww, wh = edX + 70, midY + 4, 120, 90
-  part("window", wx, wy, ww, wh)
-  text("Options", "window_titlebar_text", wx + 5, wy + 3)
-  part("window_button_normal", wx + ww - 12, wy + 2)
-  local bw, bh = size("window_button_normal")
-  icon("window_close_icon", wx + ww - 12, wy + 2, bw, bh)
-  local cx, cy = wx + 6, wy + 18
-  part("check_selected", cx, cy + 2)
-  text("Onion skin", "text", cx + 12, cy)
-  cy = cy + 12
-  part("radio_selected", cx, cy + 2)
-  text("Light", "text", cx + 12, cy)
-  part("radio_normal", cx + 50, cy + 2)
-  text("Dark", "text", cx + 62, cy)
-  cy = cy + 12
-  part("sunken_normal", cx, cy, 70, 12)
-  text("Layer 1", "textbox_text", cx + 4, cy + 2)
-  part("combobox_arrow_down", cx + 74, cy + 2)
-  cy = cy + 14
-  part("slider_full", cx, cy, 50, 12)
-  part("slider_empty", cx + 50, cy, 58, 12)
-  textIn("50", "button_selected_text", cx, cy, 108, 12)
-  cy = cy + 15
-  part("button_focused", cx, cy, 50, 15)
-  textIn("OK", "button_normal_text", cx, cy, 50, 14)
-  part("button_normal", cx + 56, cy, 50, 15)
-  textIn("Cancel", "button_normal_text", cx + 56, cy, 50, 14)
-
-  -- Timeline: a header row, then one row per layer.
-  fill("face", 0, tlY, W, tlH)
-  local frames = 9
-  local nameW = 64
-  local function box(x, y, w, active)
-    part(active and "timeline_active" or "timeline_normal", x, y, w, TB)
+  function d.text(s, colorId, x, y)
+    d.labels[#d.labels + 1] = { text = s, color = d.col(colorId), x = x, y = y }
   end
-  local hy = tlY + 1
-  local headIcons = { "timeline_open_eye_normal", "timeline_open_padlock_normal",
-                      "timeline_continuous_normal" }
-  for i, id in ipairs(headIcons) do
-    box((i - 1) * TB, hy, TB); icon(id, (i - 1) * TB, hy, TB, TB)
+  function d.textIn(s, colorId, x, y, bw, bh)
+    d.labels[#d.labels + 1] = { text = s, color = d.col(colorId), x = x, y = y, w = bw, h = bh }
   end
-  box(3 * TB, hy, nameW - TB * 2)
-  local gx = 3 * TB + nameW - TB * 2
-  box(gx, hy, TB); icon("timeline_gear", gx, hy, TB, TB)
-  box(gx + TB, hy, TB); icon("timeline_onionskin", gx + TB, hy, TB, TB)
-  local fx = 3 * TB + nameW
-  for f = 1, frames do
-    local x = fx + (f - 1) * TB
-    box(x, hy, TB, f == 2)
-    textIn(tostring(f), f == 2 and "timeline_active_text" or "timeline_normal_text", x, hy, TB, TB)
-  end
-
-  local layers = {
-    { name = "Group", eye = true, lock = false, cont = true, group = "open" },
-    { name = "Layer 1", eye = true, lock = false, cont = true, indent = true, active = true,
-      cels = { 1, 2, 3, 4 } },
-    { name = "Hidden", eye = false, lock = true, cont = false, indent = true, cels = { 1, 5 } },
-    { name = "Folder", eye = true, lock = false, cont = true, group = "closed" },
-  }
-  for r, L in ipairs(layers) do
-    local y = hy + r * TB
-    local a = L.active
-    local s = a and "_active" or "_normal"
-    box(0, y, TB, a); icon((L.eye and "timeline_open_eye" or "timeline_closed_eye") .. s, 0, y, TB, TB)
-    box(TB, y, TB, a); icon((L.lock and "timeline_closed_padlock" or "timeline_open_padlock") .. s, TB, y, TB, TB)
-    box(2 * TB, y, TB, a); icon((L.cont and "timeline_continuous" or "timeline_discontinuous") .. s, 2 * TB, y, TB, TB)
-    box(3 * TB, y, nameW, a)
-    local nx = 3 * TB + 2 + (L.indent and 6 or 0)
-    if L.group then
-      icon("timeline_" .. L.group .. "_group" .. s, nx - 2, y, TB, TB)
-      nx = nx + TB - 1
-    end
-    text(L.name, a and "timeline_active_text" or "timeline_normal_text", nx, y + 2)
-    local has = {}
-    for _, f in ipairs(L.cels or {}) do has[f] = true end
-    for f = 1, frames do
-      local x = fx + (f - 1) * TB
-      local sel = a and f == 2
-      box(x, y, TB, sel)
-      if a and f == 3 then part("timeline_focused", x, y, TB, TB) end -- under the mouse
-      if has[f] then
-        icon("timeline_keyframe" .. (sel and "_active" or "_normal"), x, y, TB, TB)
-      elseif L.cels and not L.group then
-        icon("timeline_empty_frame" .. (sel and "_active" or "_normal"), x, y, TB, TB)
+  function d.checker(x, y, cw, ch, step)
+    step = step or 4
+    for yy = 0, ch - 1, step do
+      for xx = 0, cw - 1, step do
+        local light = ((xx // step) + (yy // step)) % 2 == 0
+        d.rect(light and Color(204, 204, 204) or Color(170, 170, 170), x + xx, y + yy,
+               math.min(step, cw - xx), math.min(step, ch - yy))
       end
     end
   end
+  return d
+end
 
-  -- Status bar.
-  fill("status_bar_face", 0, H - 9, W, 9)
-  text("Pencil: 1px", "status_bar_text", 4, H - 9)
-  for i, id in ipairs({ "ani_first", "ani_previous", "ani_play", "ani_next", "ani_last" }) do
-    icon(id, W - 60 + (i - 1) * 9, H - 9, 9, 9)
+local PAGES = {}
+M.PAGES = PAGES
+
+-- Timeline: every layer state, including selected layers that are hidden,
+-- locked or groups, plus tags, onion skin, linked and continuous cels.
+PAGES[#PAGES + 1] = { id = "timeline", name = "Timeline", w = 240, h = 166, draw = function(d)
+  local TB = 12
+  local nameW = 70
+  local fx = 3 * TB + nameW
+  local frames = 10
+  local padX = fx + frames * TB
+  d.fill("face", 0, 0, d.W, d.H)
+
+  local function box(x, y, w, state)
+    d.part("timeline_" .. (state or "normal"), x, y, w, TB)
   end
-  return out, labels, used
+
+  -- Tags and the loop range.
+  d.part("flag_normal", fx + TB, 0)
+  d.text("Walk", "text", fx + TB + 18, 0)
+  d.part("flag_highlight", fx + 7 * TB, 0)
+  d.text("Idle", "text", fx + 7 * TB + 18, 0)
+  d.part("timeline_loop_range", fx + TB, 10, 5 * TB, 4)
+
+  -- Header: column icons, gear and onion skin, frame numbers.
+  local hy = 14
+  local heads = { "timeline_open_eye_normal", "timeline_open_padlock_normal", "timeline_continuous_normal" }
+  for i, id in ipairs(heads) do box((i - 1) * TB, hy, TB); d.icon(id, (i - 1) * TB, hy, TB, TB) end
+  box(3 * TB, hy, nameW - 2 * TB)
+  box(fx - 2 * TB, hy, TB, "hover"); d.icon("timeline_gear_active", fx - 2 * TB, hy, TB, TB)
+  box(fx - TB, hy, TB, "active"); d.icon("timeline_onionskin_active", fx - TB, hy, TB, TB)
+  for f = 1, frames do
+    local x = fx + (f - 1) * TB
+    local state = (f >= 2 and f <= 4) and "active" or (f == 6 and "hover" or (f == 8 and "clicked" or nil))
+    box(x, hy, TB, state)
+    local tc = (state == "active" or state == "clicked") and "timeline_active_text" or "timeline_normal_text"
+    d.textIn(tostring(f), tc, x, hy, TB, TB)
+  end
+  d.part("timeline_onionskin_range", fx, hy, 5 * TB, TB)
+  d.part("timeline_drop_frame_deco", fx + 9 * TB - 1, hy)
+  d.part("timeline_padding_tr", padX, hy, d.W - padX, TB)
+
+  -- Layers. sel = selected (drawn active); cels: k keyframe, e empty,
+  -- c continued (from the left/right/both), l linked, f focused, z z-index.
+  local layers = {
+    { name = "Background", eye = true, lock = true, cont = true, cels = "kcccekeeee" },
+    { name = "Group", eye = true, cont = true, group = "open" },
+    { name = "Sketch", eye = false, cont = true, indent = true, cels = "keeekeeeee", hover = true },
+    { name = "Ink", eye = true, lock = true, cont = false, indent = true, cels = "kzkkeeeeek" },
+    { name = "Color", eye = true, cont = true, sel = true, cels = "klllefeeee" },
+    { name = "Hidden", eye = false, lock = true, cont = false, sel = true, cels = "kekcceeeee" },
+    { name = "Shapes", eye = true, cont = true, sel = true, group = "open" },
+    { name = "Folder", eye = true, cont = true, sel = true, group = "closed" },
+    { name = "Old", eye = true, cont = true, group = "closed", clicked = true },
+    { name = "Reference", eye = false, cont = true, textOnly = true, cels = "keeeeeeeee" },
+  }
+  for r, L in ipairs(layers) do
+    local y = hy + r * TB
+    local a = L.sel
+    local s = a and "_active" or "_normal"
+    local st = a and "active" or nil
+    box(0, y, TB, L.clicked and "clicked" or (a and r == 5 and "active_hover" or st))
+    d.icon((L.eye and "timeline_open_eye" or "timeline_closed_eye") .. s, 0, y, TB, TB)
+    box(TB, y, TB, st)
+    d.icon((L.lock and "timeline_closed_padlock" or "timeline_open_padlock") .. s, TB, y, TB, TB)
+    box(2 * TB, y, TB, st)
+    d.icon((L.cont and "timeline_continuous" or "timeline_discontinuous") .. s, 2 * TB, y, TB, TB)
+    if L.textOnly then d.part("timeline_none", 3 * TB, y, nameW, TB)
+    else box(3 * TB, y, nameW, L.hover and "hover" or st) end
+    local nx = 3 * TB + 2 + (L.indent and 6 or 0)
+    if L.group then
+      d.icon("timeline_" .. L.group .. "_group" .. s, nx - 2, y, TB, TB)
+      nx = nx + TB - 1
+    end
+    d.text(L.name, a and "timeline_active_text" or "timeline_normal_text", nx, y + 2)
+    for f = 1, frames do
+      local x = fx + (f - 1) * TB
+      local selCel = a and f >= 2 and f <= 4
+      local cs = selCel and "_active" or "_normal"
+      box(x, y, TB, selCel and "active" or nil)
+      local c = L.cels and L.cels:sub(f, f) or ""
+      local nextC = L.cels and L.cels:sub(f + 1, f + 1) or ""
+      if c == "k" or c == "z" then
+        if nextC == "c" then d.part("timeline_from_right" .. cs, x, y, TB, TB) end
+        d.icon("timeline_keyframe" .. cs, x, y, TB, TB)
+        if c == "z" then d.part("timeline_zindex", x + TB - 7, y + 1) end
+      elseif c == "c" then
+        d.part((nextC == "c" and "timeline_from_both" or "timeline_from_left") .. cs, x, y, TB, TB)
+      elseif c == "l" then
+        local prevL, nextL = L.cels:sub(f - 1, f - 1) == "l", nextC == "l"
+        d.icon("timeline_keyframe" .. cs, x, y, TB, TB)
+        local link = (prevL and nextL) and "both_links" or (nextL and "right_link" or "left_link")
+        d.part("timeline_" .. link .. "_active", x, y, TB, TB)
+      elseif c == "e" or c == "f" then
+        if c == "f" then d.part("timeline_focused", x, y, TB, TB) end
+        d.icon("timeline_empty_frame" .. cs, x, y, TB, TB)
+      end
+    end
+    local pad = (r == #layers) and "timeline_padding_br" or "timeline_padding"
+    d.part(pad, padX, y, d.W - padX, TB)
+  end
+  local by = hy + (#layers + 1) * TB
+  d.part("timeline_padding_bl", 0, by, padX, 2)
+  -- The gear and onion skin buttons when they're off.
+  local oy = by + 2
+  d.text("Off", "text", fx - 2 * TB - 18, oy + 2)
+  box(fx - 2 * TB, oy, TB); d.icon("timeline_gear", fx - 2 * TB, oy, TB, TB)
+  box(fx - TB, oy, TB); d.icon("timeline_onionskin", fx - TB, oy, TB, TB)
+  d.part("timeline_drop_layer_deco", 0, hy + 9 * TB - 1, fx, 3)
+end }
+
+-- Tools, and the context bar each tool shows.
+PAGES[#PAGES + 1] = { id = "tools", name = "Tools", w = 240, h = 120, draw = function(d)
+  d.fill("face", 0, 0, d.W, d.H)
+  local BH = 16
+  -- Button-set items in each state.
+  local function set(ids, x, y, states)
+    for i, id in ipairs(ids) do
+      local iw = math.max(d.size(id) + 6, 14)
+      d.part("buttonset_item_" .. (states and states[i] or "normal"), x, y, iw, BH)
+      d.icon(id, x, y, iw, BH)
+      x = x + iw
+    end
+    return x + 4
+  end
+  -- Context bar for a brush tool.
+  local y = 2
+  local x = 2
+  d.part("drop_down_button_left_normal", x, y, 18, BH); d.icon("outline_circle", x, y, 18, BH)
+  d.part("drop_down_button_right_normal", x + 18, y, 9, BH); d.icon("icon_arrow_down", x + 18, y, 9, BH)
+  x = x + 31
+  d.part("sunken_mini_normal", x, y + 2, 20, 12); d.text("1", "textbox_text", x + 3, y + 3)
+  d.part("spin_up", x + 14, y + 3); d.part("spin_down", x + 14, y + 9)
+  x = x + 24
+  x = set({ "ink_simple", "ink_alpha_compositing", "ink_copy_color", "ink_lock_alpha", "ink_shading" }, x, y,
+          { "active", "hot", "normal", "pushed", "focused" })
+  x = set({ "dynamics", "dynamics_on" }, x, y, { "normal", "hot_focused" })
+  set({ "linear_gradient", "radial_gradient" }, x, y, { "active", "normal" })
+
+  -- Context bar for selection and moving.
+  y = y + 20; x = 2
+  x = set({ "selection_replace", "selection_add", "selection_subtract", "selection_intersect" }, x, y,
+          { "active", "normal", "normal", "normal" })
+  x = set({ "selection_opaque", "selection_masked" }, x, y, { "active", "normal" })
+  local pivots = { "pivot_northwest", "pivot_north", "pivot_northeast", "pivot_west", "pivot_center",
+                   "pivot_east", "pivot_southwest", "pivot_south", "pivot_southeast" }
+  d.part("buttonset_item_normal", x, y, 16, BH); d.icon("pivot_center", x, y, 16, BH)
+  x = x + 20
+  x = set({ "drop_pixels_ok", "drop_pixels_ok_selected", "drop_pixels_drop", "drop_pixels_drop_selected",
+            "drop_pixels_cancel", "drop_pixels_cancel_selected" }, x, y)
+  set({ "tiles", "tiles_manual", "tiles_auto", "tiles_stack" }, x, y, { "normal", "active", "normal", "normal" })
+
+  -- Symmetry and outline options.
+  y = y + 20; x = 2
+  x = set({ "no_symmetry", "horizontal_symmetry", "vertical_symmetry", "right_diagonal_symmetry",
+            "left_diagonal_symmetry" }, x, y, { "normal", "active", "normal", "normal", "normal" })
+  x = set({ "outline_circle", "outline_square", "outline_horizontal", "outline_vertical" }, x, y,
+          { "active", "normal", "normal", "normal" })
+  x = set({ "outline_empty_pixel", "outline_full_pixel" }, x, y, { "normal", "active" })
+  d.part("unpinned", x, y + 4); d.part("pinned", x + 10, y + 4)
+
+  -- Drop-down buttons when hovered, focused and pressed.
+  y = y + 20; x = 2
+  for _, st in ipairs({ "hot", "focused", "selected" }) do
+    d.part("drop_down_button_left_" .. st, x, y, 18, BH); d.icon("outline_square", x, y, 18, BH)
+    d.part("drop_down_button_right_" .. st, x + 18, y, 9, BH); d.icon("icon_arrow_down", x + 18, y, 9, BH)
+    x = x + 31
+  end
+
+  -- A selection being moved, with its handles and the pivot grid.
+  local sx, sy, sw, sh = 160, 44, 40, 22
+  d.fill("editor_face", sx - 8, sy - 6, sw + 16, sh + 12)
+  d.checker(sx, sy, sw, sh)
+  local hw, hh = d.size("transformation_handle")
+  for _, p in ipairs({ { 0, 0 }, { sw // 2, 0 }, { sw, 0 }, { 0, sh // 2 }, { sw, sh // 2 },
+                       { 0, sh }, { sw // 2, sh }, { sw, sh } }) do
+    d.part("transformation_handle", sx + p[1] - hw // 2, sy + p[2] - hh // 2)
+  end
+  local pw, ph = d.size("pivot_handle")
+  d.part("pivot_handle", sx + sw // 2 - pw // 2, sy + sh // 2 - ph // 2)
+  for i, id in ipairs(pivots) do
+    d.part(id, 210 + ((i - 1) % 3) * 8, 44 + ((i - 1) // 3) * 8)
+  end
+
+  -- The toolbar: every tool, with hot, pushed and last buttons.
+  local tools = { "tool_rectangular_marquee", "tool_elliptical_marquee", "tool_lasso", "tool_polygonal_lasso",
+    "tool_magic_wand", "tool_pencil", "tool_spray", "tool_eraser", "tool_eyedropper", "tool_hand",
+    "tool_move", "tool_zoom", "tool_slice", "tool_paint_bucket", "tool_gradient", "tool_line",
+    "tool_curve", "tool_rectangle", "tool_filled_rectangle", "tool_ellipse", "tool_filled_ellipse",
+    "tool_contour", "tool_polygon", "tool_text", "tool_blur", "tool_jumble",
+    "tool_configuration", "tool_minieditor", "tool_timeline" }
+  local tx, ty = 2, 84
+  for i, id in ipairs(tools) do
+    local col, rowN = (i - 1) % 15, (i - 1) // 15
+    local x2, y2 = tx + col * 16, ty + rowN * 16
+    local state = (id == "tool_pencil") and "pushed" or ((id == "tool_eraser") and "hot" or "normal")
+    if i > #tools - 3 then state = "last" end
+    d.part("toolbutton_" .. state, x2, y2, 16, 16)
+    d.icon(id, x2, y2, 16, 16)
+  end
+end }
+
+-- Dialog controls in each state.
+PAGES[#PAGES + 1] = { id = "controls", name = "Controls", w = 240, h = 176, draw = function(d)
+  d.fill("workspace", 0, 0, d.W, d.H)
+  local wx, wy, ww, wh = 2, 2, 150, 172
+  d.part("window", wx, wy, ww, wh)
+  d.text("Dialog", "window_titlebar_text", wx + 5, wy + 3)
+  local bx = wx + ww - 3
+  for _, b in ipairs({ { "window_close_icon", "normal" }, { "window_help_icon", "hot" },
+                       { "window_center_icon", "selected" }, { "window_play_icon", "normal" },
+                       { "window_stop_icon", "normal" } }) do
+    local bw, bh = d.size("window_button_" .. b[2])
+    bx = bx - bw - 1
+    d.part("window_button_" .. b[2], bx, wy + 2)
+    d.icon(b[1], bx, wy + 2, bw, bh)
+  end
+  local x, y = wx + 6, wy + 18
+  -- Buttons.
+  local bw = 33
+  for i, st in ipairs({ "normal", "hot", "focused", "selected" }) do
+    d.part("button_" .. st, x + (i - 1) * (bw + 2), y, bw, 15)
+    d.textIn(({ "OK", "Hover", "Focus", "Down" })[i],
+             st == "selected" and "button_selected_text" or "button_normal_text",
+             x + (i - 1) * (bw + 2), y, bw, 14)
+  end
+  y = y + 18
+  -- Check boxes and radio buttons.
+  local function choice(kind, st, label, cx, cy, focus)
+    if focus then d.part(kind .. "_focus", cx - 2, cy - 1, d.TW or 46, 12) end
+    d.part(kind .. "_" .. st, cx, cy + 1)
+    d.text(label, st == "disabled" and "disabled" or "text", cx + 11, cy)
+  end
+  choice("check", "normal", "Off", x, y)
+  choice("check", "selected", "On", x + 46, y, true)
+  choice("check", "disabled", "Off", x + 92, y)
+  y = y + 13
+  choice("radio", "normal", "Off", x, y)
+  choice("radio", "selected", "On", x + 46, y, true)
+  choice("radio", "disabled", "Off", x + 92, y)
+  y = y + 14
+  -- Separator.
+  d.text("Fields", "separator_label", x, y)
+  d.part("separator_horz", x + 30, y + 2, 104, 5)
+  y = y + 10
+  -- Text fields and a combo box.
+  d.part("sunken_normal", x, y, 64, 12); d.text("Text", "textbox_text", x + 4, y + 2)
+  d.part("sunken_focused", x + 68, y, 64, 12); d.text("Focused", "textbox_text", x + 72, y + 2)
+  y = y + 14
+  d.part("sunken2_normal", x, y, 64, 14); d.text("Combo", "textbox_text", x + 4, y + 3)
+  d.part("button_normal", x + 64, y, 14, 14); d.icon("combobox_arrow_down", x + 64, y, 14, 14)
+  d.part("sunken2_focused", x + 82, y, 36, 14)
+  d.part("sunken_mini_normal", x + 120, y, 6, 14)
+  d.part("sunken_mini_focused", x + 128, y, 6, 14)
+  y = y + 16
+  -- Every combo box arrow.
+  local ax = x
+  for _, dir in ipairs({ "down", "up", "left", "right" }) do
+    for _, st in ipairs({ "", "_selected", "_disabled" }) do
+      d.part("combobox_arrow_" .. dir .. st, ax, y)
+      ax = ax + 11
+    end
+  end
+  y = y + 11
+  -- Sliders.
+  d.part("slider_full", x, y, 50, 12); d.part("slider_empty", x + 50, y, 16, 12)
+  d.textIn("75", "button_selected_text", x, y, 66, 12)
+  d.part("slider_full_focused", x + 70, y, 30, 12); d.part("slider_empty_focused", x + 100, y, 36, 12)
+  d.textIn("50", "button_selected_text", x + 70, y, 66, 12)
+  y = y + 14
+  d.part("mini_slider_full", x, y, 40, 16); d.part("mini_slider_empty", x + 40, y, 24, 16)
+  local tw2 = d.size("mini_slider_thumb")
+  d.part("mini_slider_thumb", x + 40 - tw2 // 2, y + 12)
+  d.part("mini_slider_full_focused", x + 70, y, 30, 16); d.part("mini_slider_empty_focused", x + 100, y, 36, 16)
+  d.part("mini_slider_thumb_focused", x + 100 - tw2 // 2, y + 12)
+  y = y + 18
+  -- File dialog buttons and icons.
+  local fx2 = x
+  for _, id in ipairs({ "arrow_circle_cw", "arrow_circle_cw_selected", "newfolder", "newfolder_selected",
+                        "list_view", "small_icon_view", "big_icon_view" }) do
+    d.part("button_normal", fx2, y, 16, 14); d.icon(id, fx2, y, 16, 14); fx2 = fx2 + 17
+  end
+  d.row({ "folder_icon_small", "folder_icon_medium" }, fx2 + 2, y, 14)
+  y = y + 16
+  -- Field icons.
+  d.row({ "icon_pos", "icon_size", "icon_selsize", "icon_frame", "icon_clock", "icon_start", "icon_end",
+          "icon_angle", "icon_key", "icon_distance", "icon_grid", "icon_save", "icon_save_small" }, x, y, 9, 2)
+  y = y + 10
+  d.row({ "icon_slice", "icon_aspect_ratio", "icon_delta", "icon_corner_radius", "icon_add", "icon_arrow_down",
+          "icon_close", "icon_search", "icon_user_data", "icon_layout", "corner_radius_field" }, x, y, 16, 2)
+
+  -- Right side: a menu, a tooltip, scroll bars, colors, warnings.
+  local rx = 156
+  d.part("menu", rx, 2, 80, 40)
+  d.fill("menuitem_hot_face", rx + 3, 14, 74, 10)
+  d.fill("menuitem_highlight_face", rx + 3, 25, 74, 10)
+  d.text("New", "menuitem_normal_text", rx + 6, 4)
+  d.text("Open", "menuitem_hot_text", rx + 6, 15)
+  d.text("Save", "menuitem_highlight_text", rx + 6, 26)
+  d.part("tooltip", rx, 50, 80, 18)
+  d.part("tooltip_arrow", rx + 20, 44, 14, 10)
+  d.text("Tooltip", "text", rx + 6, 54)
+  d.part("warning_box", rx, 74)
+  d.text("Warning", "text", rx + 14, 74)
+  -- Scroll bars: normal, mini, mini hot, see-through on the editor color.
+  local sy = 88
+  d.part("scrollbar_bg", rx, sy, 12, 50); d.part("scrollbar_thumb", rx, sy + 8, 12, 18)
+  d.part("mini_scrollbar_bg", rx + 16, sy, 6, 50); d.part("mini_scrollbar_thumb", rx + 16, sy + 8, 6, 18)
+  d.part("mini_scrollbar_bg_hot", rx + 26, sy, 6, 50); d.part("mini_scrollbar_thumb_hot", rx + 26, sy + 8, 6, 18)
+  d.fill("editor_face", rx + 36, sy, 24, 50)
+  d.part("transparent_scrollbar_bg", rx + 40, sy, 6, 50); d.part("transparent_scrollbar_thumb", rx + 40, sy + 8, 6, 18)
+  d.part("transparent_scrollbar_bg_hot", rx + 50, sy, 6, 50)
+  d.part("transparent_scrollbar_thumb_hot", rx + 50, sy + 8, 6, 18)
+  d.part("separator_vert", rx + 64, sy, 5, 50)
+  -- Colors: plain swatches, the selected one, the color wheel marker.
+  local cy = 144
+  for i, c in ipairs({ { 255, 85, 85 }, { 124, 144, 159 }, { 96, 160, 80 } }) do
+    local cx = rx + (i - 1) * 16
+    d.rect(Color(c[1], c[2], c[3]), cx + 2, cy + 2, 10, 10)
+    d.part(i == 2 and "simple_color_selected" or "simple_color_border", cx, cy, 14, 14)
+  end
+  for i = 0, 19 do
+    d.rect(Color(255 - i * 10, 80 + i * 6, 60 + i * 9), rx + 50 + i, cy, 1, 14)
+  end
+  d.part("color_wheel_indicator", rx + 58, cy + 5)
+end }
+
+-- The main window: tabs, editors, color bar, status bar, home page.
+PAGES[#PAGES + 1] = { id = "window", name = "Main Window", w = 240, h = 150, draw = function(d)
+  d.fill("face", 0, 0, d.W, d.H)
+  d.text("File Edit Sprite Layer", "text", 4, 1)
+  local y = 11
+  d.fill("workspace", 0, y, d.W, 17)
+  -- Tabs: home, active with hovered close, modified, pressed close, filler.
+  local x = 0
+  d.part("tab_filler", x, y, 2, 12); x = x + 2
+  d.part("tab_normal", x, y, 18, 12); d.icon("tab_home_icon_normal", x, y, 18, 12); x = x + 18
+  d.part("tab_active", x, y, 64, 12); d.text("sheet.png", "tab_active_text", x + 4, y + 2)
+  d.icon("tab_modified_icon_active", x + 50, y, 14, 12)
+  x = x + 64
+  d.part("tab_normal", x, y, 54, 12); d.text("walk", "tab_normal_text", x + 4, y + 2)
+  d.part("tab_icon_bg_hover", x + 40, y); d.icon("tab_close_icon_active", x + 40, y, 14, 12); x = x + 54
+  d.part("tab_normal", x, y, 54, 12); d.text("idle", "tab_normal_text", x + 4, y + 2)
+  d.part("tab_icon_bg_clicked", x + 40, y); d.icon("tab_close_icon_normal", x + 40, y, 14, 12); x = x + 54
+  d.part("tab_filler", x, y, d.W - x - 20, 12)
+  d.icon("one_win_icon", d.W - 20, y, 10, 12)
+  d.icon("multi_win_icon", d.W - 10, y, 10, 12)
+  d.part("tab_bottom_active", 0, y + 12, d.W, 5)
+
+  -- Color bar with palette borders and selections.
+  local my = y + 17
+  local mh = d.H - my - 9
+  d.fill("face", 0, my, 26, mh)
+  d.row({ "pal_presets", "pal_options", "pal_sort", "pal_resize" }, 2, my + 1, 6, 1)
+  local sw = { { 0, 0, 0 }, { 255, 255, 255 }, { 255, 85, 85 }, { 255, 235, 182 }, { 124, 144, 159 },
+               { 101, 85, 97 }, { 96, 160, 80 }, { 80, 120, 200 } }
+  for i, c in ipairs(sw) do
+    local cx, cy = 3 + ((i - 1) % 2) * 10, my + 9 + ((i - 1) // 2) * 9
+    d.rect(Color(c[1], c[2], c[3]), cx, cy, 10, 9)
+  end
+  d.part("colorbar_selection", 2, my + 8, 12, 11)
+  d.part("colorbar_selection_hot", 12, my + 17, 12, 11)
+  for i = 0, 3 do d.part("colorbar_" .. i, 2 + (i % 2) * 11, my + 48 + (i // 2) * 11, 11, 11) end
+  d.row({ "icon_black", "icon_white", "icon_transparent" }, 1, my + 72, 16, 0)
+  d.row({ "icon_rgb", "icon_grayscale", "icon_indexed" }, 1, my + 90, 16, 0)
+
+  -- Two editors: the active one and another view.
+  local ex = 26
+  local ew = (d.W - ex) // 2
+  d.part("editor_selected", ex, my, ew, mh)
+  d.fill("editor_face", ex + 3, my + 3, ew - 6, mh - 6)
+  d.checker(ex + 14, my + 12, 48, 40)
+  d.part("editor_normal", ex + ew, my, d.W - ex - ew, mh)
+  d.fill("workspace", ex + ew + 3, my + 3, d.W - ex - ew - 6, mh - 6)
+  -- The other view has its own tabs, unfocused: the home tab and a modified one.
+  local rtx = ex + ew + 3
+  d.part("tab_active", rtx, my + 3, 18, 12); d.icon("tab_home_icon_active", rtx, my + 3, 18, 12)
+  d.part("tab_normal", rtx + 18, my + 3, 40, 12); d.text("walk", "tab_normal_text", rtx + 22, my + 5)
+  d.icon("tab_modified_icon_normal", rtx + 44, my + 3, 14, 12)
+  d.part("tab_bottom_normal", rtx, my + 15, d.W - rtx - 3, 5)
+  my = my + 17
+  -- The home page's face, and a small Canvas Size anchor grid.
+  local hx = ex + ew + 10
+  d.row({ "aseprite_face", "aseprite_face_mouse", "aseprite_face_pushed" }, hx, my + 6, 30, 2)
+  local anchors = { "canvas_nw", "canvas_n", "canvas_ne", "canvas_w", "canvas_c", "canvas_e",
+                    "canvas_sw", "canvas_s", "canvas_se" }
+  for i, id in ipairs(anchors) do
+    d.part("button_normal", hx + ((i - 1) % 3) * 16, my + 42 + ((i - 1) // 3) * 16, 16, 16)
+    d.icon(id, hx + ((i - 1) % 3) * 16, my + 42 + ((i - 1) // 3) * 16, 16, 16)
+  end
+  d.part("canvas_empty", hx + 50, my + 42)
+  -- The script debugger's buttons.
+  d.row({ "debug_continue", "debug_pause", "debug_step_into", "debug_step_over", "debug_step_out",
+          "debug_breakpoint" }, hx + 52, my + 50, 8, 2)
+  d.part("folder_icon_big", hx + 56, my + 62)
+
+  -- Status bar with the playback buttons.
+  d.fill("status_bar_face", 0, d.H - 9, d.W, 9)
+  d.text("sheet.png 304x304", "status_bar_text", 4, d.H - 9)
+  d.row({ "ani_first", "ani_previous", "ani_play", "ani_stop", "ani_next", "ani_last" },
+        d.W - 60, d.H - 9, 9, 3)
+end }
+
+-- Every mouse cursor on a checkered canvas.
+PAGES[#PAGES + 1] = { id = "cursors", name = "Cursors", w = 240, h = 68, draw = function(d)
+  d.checker(0, 0, d.W, d.H, 8)
+  local ids = {}
+  for name in pairs(d.parts) do
+    if name:match("^cursor_") then ids[#ids + 1] = name end
+  end
+  table.sort(ids)
+  for i, id in ipairs(ids) do
+    d.part(id, 2 + ((i - 1) % 11) * 21, 2 + ((i - 1) // 11) * 22)
+  end
+end }
+
+function M.page(id)
+  for _, p in ipairs(PAGES) do
+    if p.id == id or p.name == id then return p end
+  end
+  return PAGES[1]
+end
+
+-- Draws one page of the preview at 1x. Returns the image, its labels and the
+-- set of parts it drew.
+function M.render(src, pageId)
+  local page = M.page(pageId)
+  local d = surface(src, page.w, page.h)
+  d.parts = src.parts
+  page.draw(d)
+  return d.out, d.labels, d.used
+end
+
+-- Which page draws each part, first page first.
+function M.partPages(src)
+  local where = {}
+  for _, p in ipairs(PAGES) do
+    local _, _, used = M.render(src, p.id)
+    for name in pairs(used) do where[name] = where[name] or p.name end
+  end
+  return where
 end
 
 -- The names of the parts whose pixels differ between two renders of a sheet.
@@ -409,17 +705,17 @@ function M.changedParts(before, after, parts)
   return names
 end
 
--- "Not in preview: a, b and 3 more", or "" when there's nothing to say.
+-- "Not on this page: a, b and 3 more", or "" when there's nothing to say.
 function M.missingText(names)
   if #names == 0 then return "" end
   local shown = { names[1], names[2] }
-  local t = "Not in preview: " .. table.concat(shown, ", ")
+  local t = "Not on this page: " .. table.concat(shown, ", ")
   if #names > 2 then t = t .. " and " .. (#names - 2) .. " more" end
   return t
 end
 
-function M.renderScaled(src, zoom)
-  local img = M.render(src)
+function M.renderScaled(src, zoom, pageId)
+  local img = M.render(src, pageId)
   if zoom and zoom > 1 then img:resize(img.width * zoom, img.height * zoom) end
   return img
 end
@@ -519,7 +815,7 @@ if not app.isUIAvailable then
   local spr = p.sheet and app.open(p.sheet) or app.sprite
   if not spr then return print("Theme Editor: give sheet=path/to/sheet.png") end
   if p.out then
-    local img = M.renderScaled(M.source(spr), tonumber(p.zoom) or 1)
+    local img = M.renderScaled(M.source(spr), tonumber(p.zoom) or 1, p.page)
     img:saveAs(p.out)
     print("Theme Editor: preview saved to " .. p.out)
   end
@@ -537,30 +833,30 @@ if ThemeEditorDialog then ThemeEditorDialog:close() end
 
 local TITLE = "Theme Editor"
 local SETTINGS_FILE = app.fs.joinPath(app.fs.userConfigPath, "theme-editor.txt")
-local dlg, bound, boundId, siteId, preview, labels, zoom, openDialog, place
+local dlg, bound, boundId, siteId, preview, labels, openDialog, place
+local page = M.PAGES[1]
 local reopening = false
 
+-- The page shown and where the window was: "<page id> <x> <y>".
 local function loadSettings()
-  local ok, z, x, y = pcall(function()
+  pcall(function()
     local f = io.open(SETTINGS_FILE, "r")
     if not f then return end
-    local z, x, y = f:read("n", "n", "n")
+    local line = f:read("l") or ""
     f:close()
-    return z, x, y
+    local id, x, y = line:match("^(%S+)%s+(%-?%d+)%s+(%-?%d+)")
+    if id then
+      page = M.page(id)
+      place = { x = tonumber(x), y = tonumber(y) }
+    end
   end)
-  if ok and z then
-    zoom = math.max(1, math.min(3, math.floor(z)))
-    if x and y then place = { x = math.floor(x), y = math.floor(y) } end
-  end
 end
 
 local function saveSettings()
   pcall(function()
     local f = io.open(SETTINGS_FILE, "w")
-    if f then
-      f:write(zoom, " ", place and place.x or "", " ", place and place.y or "", "\n")
-      f:close()
-    end
+    if f and place then f:write(page.id, " ", place.x, " ", place.y, "\n"); f:close()
+    elseif f then f:close() end
   end)
 end
 
@@ -570,26 +866,40 @@ local function sheetSprite()
 end
 
 local function sheetLabel(spr)
-  if not spr then return "Open a theme's sheet.png" end
+  if not spr then
+    local t = M.findTheme(app.preferences.theme.selected)
+    if t and M.isBuiltin(t.dir) then return "Built-in theme: Edit Current makes your copy" end
+    return "Open a theme's sheet.png"
+  end
   local t = M.themeForDir(app.fs.filePath(spr.filename))
   if t then return M.displayName(t) end
   if M.isBuiltin(spr.filename) then return "Built-in theme" end
   return app.fs.fileName(app.fs.filePath(spr.filename))
 end
 
--- Edited parts the preview doesn't draw, so the window can name them.
-local lastSheet, missing, missingSet = nil, {}, {}
+-- Parts edited since the sheet was opened, and which page draws each part,
+-- so the window can say where an edit shows (or that it doesn't).
+local lastSheet, edited, editedSet, partPage = nil, {}, {}, nil
+
+local function editedText()
+  local names = {}
+  for _, name in ipairs(edited) do
+    local where = partPage and partPage[name]
+    if where ~= page.name then names[#names + 1] = where and (name .. " (" .. where .. ")") or name end
+  end
+  return M.missingText(names)
+end
 
 local function redraw()
   local spr = sheetSprite()
   if spr then
     local src = M.source(spr, app.frame)
-    local used
-    preview, labels, used = M.render(src)
+    partPage = partPage or M.partPages(src)
+    preview, labels = M.render(src, page.id)
     for _, name in ipairs(M.changedParts(lastSheet, src.image, src.parts)) do
-      if not used[name] and not missingSet[name] then
-        missingSet[name] = true
-        missing[#missing + 1] = name
+      if not editedSet[name] then
+        editedSet[name] = true
+        edited[#edited + 1] = name
       end
     end
     lastSheet = src.image
@@ -598,7 +908,7 @@ local function redraw()
   end
   if dlg then
     dlg:modify{ id = "theme", text = sheetLabel(spr) }
-    dlg:modify{ id = "missing", text = M.missingText(missing) }
+    dlg:modify{ id = "missing", text = editedText() }
     dlg:modify{ id = "apply", enabled = spr ~= nil }
     dlg:modify{ id = "saveas", enabled = spr ~= nil }
     dlg:modify{ id = "image", enabled = spr ~= nil }
@@ -612,7 +922,7 @@ local function bind()
   if spr ~= bound then
     if bound and boundId then pcall(function() bound.events:off(boundId) end) end
     bound, boundId = spr, nil
-    lastSheet, missing, missingSet = nil, {}, {}
+    lastSheet, edited, editedSet, partPage = nil, {}, {}, nil
     if spr then boundId = spr.events:on("change", redraw) end
   end
   redraw()
@@ -649,13 +959,18 @@ local function afterNewTheme(id, name)
     "before the first Apply (Apply will remind you)." } }
 end
 
-local function editCurrent()
+-- Opens the current theme's sheet (or switches to it when it's already open).
+-- A built-in theme is only opened when `ask` is set, since it needs a name
+-- for the copy first.
+local function editCurrent(ask)
   local current = app.preferences.theme.selected
   local t = M.findTheme(current)
   if not t then
-    return app.alert{ title = TITLE, text = "Can't find the folder of the theme \"" .. current .. "\"." }
+    if ask then app.alert{ title = TITLE, text = "Can't find the folder of the theme \"" .. current .. "\"." } end
+    return
   end
   local file = app.fs.joinPath(t.dir, "sheet.png")
+  if M.isBuiltin(file) and not ask then return end
   local spr
   for _, s in ipairs(app.sprites) do
     if norm(s.filename) == norm(file) then spr = s end
@@ -715,17 +1030,21 @@ local function apply()
   timer:start()
 end
 
+-- The shown page in a new sprite, at the interface's scale.
 local function previewImage()
   local spr = sheetSprite()
   if not spr then return end
-  local img = M.renderScaled(M.source(spr, app.frame), zoom)
+  local img = M.renderScaled(M.source(spr, app.frame), app.uiScale or 1, page.id)
   local out = Sprite(img.width, img.height, ColorMode.RGB)
-  out.filename = "Theme Preview"
+  out.filename = "Theme Preview " .. page.name
   out.cels[1].image = img
   app.sprite = spr
   app.sprite = out
   app.refresh()
 end
+
+local pageNames = {}
+for _, p in ipairs(M.PAGES) do pageNames[#pageNames + 1] = p.name end
 
 openDialog = function()
   dlg = Dialog{ title = TITLE, onclose = function()
@@ -736,37 +1055,12 @@ openDialog = function()
   ThemeEditorDialog = dlg
   dlg:label{ id = "theme", text = "" }
      :newrow()
-     :label{ id = "missing", text = "" }
-     :newrow()
-     :canvas{ id = "canvas", width = M.W * zoom, height = M.H * zoom, autoscaling = false,
-              hexpand = false, vexpand = false,
-              onpaint = function(ev)
-                local gc = ev.context
-                if preview then
-                  gc:drawImage(preview, preview.bounds, Rectangle(0, 0, M.W * zoom, M.H * zoom))
-                  for _, L in ipairs(labels) do
-                    local x, y = L.x * zoom, L.y * zoom
-                    if L.w then
-                      local m = gc:measureText(L.text)
-                      x = x + (L.w * zoom - m.width) // 2
-                      y = y + (L.h * zoom - m.height) // 2
-                    end
-                    gc.color = L.color
-                    gc:fillText(L.text, x, y)
-                  end
-                else
-                  gc.color = app.theme.color.face
-                  gc:fillRect(Rectangle(0, 0, gc.width, gc.height))
-                  gc.color = app.theme.color.text
-                  gc:fillText("Open a theme sheet, or press Edit Current.", 8, 8)
-                end
-              end }
-     :newrow()
-     :combobox{ id = "zoom", label = "Zoom", option = zoom .. "x", options = { "1x", "2x", "3x" },
+     :combobox{ id = "page", option = page.name, options = pageNames,
                 onchange = function()
-                  local z = tonumber(dlg.data.zoom:sub(1, 1))
-                  if z == zoom then return end
-                  zoom = z
+                  local p = M.page(dlg.data.page)
+                  if p == page then return end
+                  page = p
+                  -- Pages differ in height, so the window is rebuilt to fit.
                   place = { x = dlg.bounds.x, y = dlg.bounds.y }
                   reopening = true
                   dlg:close()
@@ -774,7 +1068,32 @@ openDialog = function()
                   openDialog()
                 end }
      :newrow()
-     :button{ id = "edit", text = "Edit Current", onclick = editCurrent }
+     -- Drawn at the interface's own scale, so parts show at their real size.
+     :canvas{ id = "canvas", width = page.w, height = page.h, autoscaling = true,
+              hexpand = false, vexpand = false,
+              onpaint = function(ev)
+                local gc = ev.context
+                if preview then
+                  gc:drawImage(preview, preview.bounds, Rectangle(0, 0, page.w, page.h))
+                  for _, L in ipairs(labels) do
+                    local x, y = L.x, L.y
+                    if L.w then
+                      local m = gc:measureText(L.text)
+                      x = x + (L.w - m.width) // 2
+                      y = y + (L.h - m.height) // 2
+                    end
+                    gc.color = L.color
+                    gc:fillText(L.text, x, y)
+                  end
+                else
+                  gc.color = app.theme.color.face
+                  gc:fillRect(Rectangle(0, 0, gc.width, gc.height))
+                end
+              end }
+     :newrow()
+     :label{ id = "missing", text = "" }
+     :newrow()
+     :button{ id = "edit", text = "Edit Current", onclick = function() editCurrent(true) end }
      :button{ id = "saveas", text = "Save as New...", onclick = saveAsNew }
      :newrow()
      :button{ id = "apply", text = "Apply", onclick = apply }
@@ -788,7 +1107,8 @@ openDialog = function()
   end
 end
 
-zoom = 2
 loadSettings()
 siteId = app.events:on("sitechange", function() if dlg then bind() end end)
 openDialog()
+-- Start on the current theme's sheet, unless a theme sheet is already in front.
+if not sheetSprite() then editCurrent(false) end

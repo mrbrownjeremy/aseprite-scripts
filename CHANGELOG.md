@@ -2,6 +2,14 @@
 
 ## 2026-12-25
 
+### Changed
+
+- Theme Editor: the preview is now five pages (Timeline, Tools, Controls, Main Window,
+  Cursors) picked from a list, which between them show every part of the sheet in
+  context. The timeline page has layers in every state, including selected layers that
+  are hidden or locked. The window opens on the current theme's sheet by itself, draws at
+  the interface's own scale (the Zoom setting is gone), and is smaller.
+
 ### Added
 
 - Theme Editor: the preview now shows the focused cel in the timeline (the
