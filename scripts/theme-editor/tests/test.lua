@@ -60,6 +60,18 @@ end)
 local after = M.render(M.source(spr))
 check("edit shows", not before:isEqual(after), "preview unchanged after editing the eye icon")
 
+-- Which parts an edit touched, and which of those the preview leaves out.
+local _, _, used = M.render(s)
+check("eye used", used.timeline_open_eye_normal, "the preview should draw the open eye")
+check("focused used", used.timeline_focused, "the preview should draw the focused cel")
+local changed = M.changedParts(s.image, M.source(spr).image, s.parts)
+local hasEye = false
+for _, n in ipairs(changed) do if n == "timeline_open_eye_normal" then hasEye = true end end
+check("changed parts", hasEye, table.concat(changed, ","))
+check("missing text", M.missingText({ "a", "b", "c", "d" }) == "Not in preview: a, b and 2 more",
+  M.missingText({ "a", "b", "c", "d" }))
+check("missing none", M.missingText({}) == "")
+
 -- Save as New: a new extension folder with package.json, theme.xml (renamed,
 -- with moved slices written back), the sheet and the license.
 for _, sl in ipairs(spr.slices) do

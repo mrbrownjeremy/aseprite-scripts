@@ -176,7 +176,7 @@ end
 -- crashes Aseprite 1.3.18.6, so the image never goes through a context.
 function M.render(src)
   local out = Image(M.W, M.H, ColorMode.RGB)
-  local labels = {}
+  local labels, used = {}, {}
   local P, img = src.parts, src.image
 
   local function col(id) return src.colors[id] or FALLBACK[id] or Color(255, 0, 255) end
@@ -201,6 +201,7 @@ function M.render(src)
   local function part(id, x, y, w, h)
     local p = P[id]
     if not p then return end
+    used[id] = true
     local b, c = p.bounds, p.center
     if not w or not c then
       blit(b, x, y, b.width, b.height)
@@ -378,6 +379,7 @@ function M.render(src)
       local x = fx + (f - 1) * TB
       local sel = a and f == 2
       box(x, y, TB, sel)
+      if a and f == 3 then part("timeline_focused", x, y, TB, TB) end -- under the mouse
       if has[f] then
         icon("timeline_keyframe" .. (sel and "_active" or "_normal"), x, y, TB, TB)
       elseif L.cels and not L.group then
@@ -392,7 +394,28 @@ function M.render(src)
   for i, id in ipairs({ "ani_first", "ani_previous", "ani_play", "ani_next", "ani_last" }) do
     icon(id, W - 60 + (i - 1) * 9, H - 9, 9, 9)
   end
-  return out, labels
+  return out, labels, used
+end
+
+-- The names of the parts whose pixels differ between two renders of a sheet.
+function M.changedParts(before, after, parts)
+  local names = {}
+  if not before or before.width ~= after.width or before.height ~= after.height then return names end
+  for name, p in pairs(parts) do
+    local a, b = Image(before, p.bounds), Image(after, p.bounds)
+    if a and b and not a:isEqual(b) then names[#names + 1] = name end
+  end
+  table.sort(names)
+  return names
+end
+
+-- "Not in preview: a, b and 3 more", or "" when there's nothing to say.
+function M.missingText(names)
+  if #names == 0 then return "" end
+  local shown = { names[1], names[2] }
+  local t = "Not in preview: " .. table.concat(shown, ", ")
+  if #names > 2 then t = t .. " and " .. (#names - 2) .. " more" end
+  return t
 end
 
 function M.renderScaled(src, zoom)
@@ -554,12 +577,28 @@ local function sheetLabel(spr)
   return app.fs.fileName(app.fs.filePath(spr.filename))
 end
 
+-- Edited parts the preview doesn't draw, so the window can name them.
+local lastSheet, missing, missingSet = nil, {}, {}
+
 local function redraw()
   local spr = sheetSprite()
-  if spr then preview, labels = M.render(M.source(spr, app.frame))
-  else preview, labels = nil, nil end
+  if spr then
+    local src = M.source(spr, app.frame)
+    local used
+    preview, labels, used = M.render(src)
+    for _, name in ipairs(M.changedParts(lastSheet, src.image, src.parts)) do
+      if not used[name] and not missingSet[name] then
+        missingSet[name] = true
+        missing[#missing + 1] = name
+      end
+    end
+    lastSheet = src.image
+  else
+    preview, labels = nil, nil
+  end
   if dlg then
     dlg:modify{ id = "theme", text = sheetLabel(spr) }
+    dlg:modify{ id = "missing", text = M.missingText(missing) }
     dlg:modify{ id = "apply", enabled = spr ~= nil }
     dlg:modify{ id = "saveas", enabled = spr ~= nil }
     dlg:modify{ id = "image", enabled = spr ~= nil }
@@ -573,6 +612,7 @@ local function bind()
   if spr ~= bound then
     if bound and boundId then pcall(function() bound.events:off(boundId) end) end
     bound, boundId = spr, nil
+    lastSheet, missing, missingSet = nil, {}, {}
     if spr then boundId = spr.events:on("change", redraw) end
   end
   redraw()
@@ -695,6 +735,8 @@ openDialog = function()
   end }
   ThemeEditorDialog = dlg
   dlg:label{ id = "theme", text = "" }
+     :newrow()
+     :label{ id = "missing", text = "" }
      :newrow()
      :canvas{ id = "canvas", width = M.W * zoom, height = M.H * zoom, autoscaling = false,
               hexpand = false, vexpand = false,

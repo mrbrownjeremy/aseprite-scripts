@@ -2,6 +2,12 @@
 
 ## 2026-12-25
 
+### Added
+
+- Theme Editor: the preview now shows the focused cel in the timeline (the
+  `timeline_focused` part). When you edit a part the preview doesn't draw, the window names
+  it ("Not in preview: ..."), since the preview covers only some of the sheet's parts.
+
 ### Fixed
 
 - Theme Editor: Edit Current no longer crashes Aseprite. The preview's labels are now drawn

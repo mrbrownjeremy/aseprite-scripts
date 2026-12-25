@@ -36,7 +36,11 @@ The window follows the active sprite: switch to any theme's `sheet.png` (one wit
 A mock Aseprite window built only from the sheet's parts and the theme's colors: menu
 bar, tabs, color bar, tools, an editor with a sprite, a dialog (check box, radio buttons,
 text field, slider, buttons), the timeline (eye, padlock, continuous and group icons,
-keyframes, frame numbers) and the status bar with the play buttons. It doesn't use the
+keyframes, frame numbers, the focused cel) and the status bar with the play buttons.
+
+It draws about 70 of the sheet's 345 parts. When you edit a part it doesn't draw, the window
+says so under the theme name ("Not in preview: timeline_none"), so an unchanged preview
+isn't mistaken for a stuck one. Apply shows those parts in the real interface. It doesn't use the
 theme's styles, so spacing can differ a little from the real thing; Apply shows the real
 interface.
 
