@@ -13,14 +13,18 @@
 
 ### Added
 
-- Theme Editor: keys for the buttons, underlined in their names: E Edit Current, S Save as
-  New, A Apply, P Preview Image.
+- Theme Editor: keys for the buttons and pages, underlined in their names: E Edit Current,
+  S Save as New, A Apply, P Preview Image; T Timeline, L Tools, C Controls, W Window,
+  U Cursors.
 - Theme Editor: the preview now shows the focused cel in the timeline (the
   `timeline_focused` part). When you edit a part that's on another page, the window names it
   and its page ("Not on this page: ...").
 
 ### Fixed
 
+- Theme Editor: the preview appears as soon as the window opens, without pressing Edit
+  Current. Button sets on the Tools page and the Canvas Size anchors on the Window page
+  are drawn as Aseprite draws them, with shared borders instead of doubled frames.
 - Theme Editor: Edit Current no longer crashes Aseprite. The preview's labels are now drawn
   in the window instead of into the preview image, which crashed Aseprite 1.3.18.6. Preview
   Image now makes a sprite without the labels.

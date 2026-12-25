@@ -368,15 +368,16 @@ end }
 PAGES[#PAGES + 1] = { id = "tools", name = "Tools", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.fill("face", 0, 0, d.W, d.H)
   local BH = 16
-  -- Button-set items in each state.
+  -- Button-set items in each state. Neighbors share their border line, as in
+  -- Aseprite's own button sets.
   local function set(ids, x, y, states)
     for i, id in ipairs(ids) do
       local iw = math.max(d.size(id) + 6, 14)
       d.part("buttonset_item_" .. (states and states[i] or "normal"), x, y, iw, BH)
-      d.icon(id, x, y, iw, BH)
-      x = x + iw
+      d.icon(id, x, y - 1, iw, BH)
+      x = x + iw - 1
     end
-    return x + 4
+    return x + 5
   end
   -- Context bar for a brush tool.
   local y = 2
@@ -640,8 +641,10 @@ PAGES[#PAGES + 1] = { id = "window", name = "Window", w = M.PAGE_W, h = M.PAGE_H
   local anchors = { "canvas_nw", "canvas_n", "canvas_ne", "canvas_w", "canvas_c", "canvas_e",
                     "canvas_sw", "canvas_s", "canvas_se" }
   for i, id in ipairs(anchors) do
-    d.part("button_normal", hx + ((i - 1) % 3) * 16, my + 42 + ((i - 1) // 3) * 16, 16, 16)
-    d.icon(id, hx + ((i - 1) % 3) * 16, my + 42 + ((i - 1) // 3) * 16, 16, 16)
+    -- A 3x3 button set, neighbors sharing borders, the center one chosen.
+    local ax, ay = hx + ((i - 1) % 3) * 15, my + 42 + ((i - 1) // 3) * 15
+    d.part(i == 5 and "buttonset_item_active" or "buttonset_item_normal", ax, ay, 16, 16)
+    d.icon(id, ax, ay - 1, 16, 16)
   end
   d.part("canvas_empty", hx + 50, my + 42)
   -- The script debugger's buttons.
@@ -1058,9 +1061,11 @@ openDialog = function()
   ThemeEditorDialog = dlg
   dlg:label{ id = "theme", text = "" }
      :newrow()
-  -- The pages, as one row of radio buttons.
+  -- The pages, as one row of radio buttons, each with a key (the & letter).
+  local keyed = { timeline = "&Timeline", tools = "Too&ls", controls = "&Controls",
+                  window = "&Window", cursors = "C&ursors" }
   for _, p in ipairs(M.PAGES) do
-    dlg:radio{ id = "page_" .. p.id, text = p.name, selected = p == page,
+    dlg:radio{ id = "page_" .. p.id, text = keyed[p.id] or p.name, selected = p == page,
                onclick = function() page = p; redraw() end }
   end
   dlg:newrow()
@@ -1109,3 +1114,14 @@ loadSettings()
 if not sheetSprite() then editCurrent(false) end
 siteId = app.events:on("sitechange", function() if dlg then bind() end end)
 openDialog()
+-- The sheet can still be settling into its tab as the window opens, so keep
+-- trying for a moment until the first page is drawn.
+local tries = 0
+local startTimer
+startTimer = Timer{ interval = 0.15, ontick = function()
+  tries = tries + 1
+  if preview or not dlg or tries > 20 then startTimer:stop(); return end
+  if not sheetSprite() then editCurrent(false) end
+  bind()
+end }
+startTimer:start()
