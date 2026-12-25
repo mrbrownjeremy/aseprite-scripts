@@ -13,6 +13,8 @@
 
 ### Added
 
+- Theme Editor: keys for the buttons, underlined in their names: E Edit Current, S Save as
+  New, A Apply, P Preview Image.
 - Theme Editor: the preview now shows the focused cel in the timeline (the
   `timeline_focused` part). When you edit a part that's on another page, the window names it
   and its page ("Not on this page: ...").

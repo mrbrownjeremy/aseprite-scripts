@@ -20,6 +20,9 @@ adds a preview, a safe copy and a way to load the result.
 
 **Edit Current** opens the current theme's sheet again, or switches back to it.
 
+Each button has a key, underlined in its name: **E** Edit Current, **S** Save as New,
+**A** Apply, **P** Preview Image.
+
 **Save as New...** copies whichever theme sheet is open into a new theme under a new name.
 Later saves and Apply go to the new theme. Aseprite only finds new themes when it starts,
 so restart it once after making one; Apply says so and sets it as your theme for the

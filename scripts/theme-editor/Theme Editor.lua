@@ -1089,11 +1089,11 @@ openDialog = function()
      :newrow()
      :label{ id = "missing", text = "" }
      :newrow()
-     :button{ id = "edit", text = "Edit Current", onclick = function() editCurrent(true) end }
-     :button{ id = "saveas", text = "Save as New...", onclick = saveAsNew }
+     :button{ id = "edit", text = "&Edit Current", onclick = function() editCurrent(true) end }
+     :button{ id = "saveas", text = "&Save as New...", onclick = saveAsNew }
      :newrow()
-     :button{ id = "apply", text = "Apply", onclick = apply }
-     :button{ id = "image", text = "Preview Image", onclick = previewImage }
+     :button{ id = "apply", text = "&Apply", onclick = apply }
+     :button{ id = "image", text = "&Preview Image", onclick = previewImage }
      :button{ id = "close", text = "Close", onclick = function() dlg:close() end }
   bind()
   dlg:show{ wait = false }
