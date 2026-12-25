@@ -13,7 +13,8 @@ adds a preview, a safe copy and a way to load the result.
 1. `File → Scripts → Theme Editor`. The window opens on the sheet of the theme you're
    using now (when that's one of Aseprite's built-in themes, press **Edit Current** to
    make your own named copy first; built-in themes are never changed).
-2. Pick a page of the preview from the list under the theme name.
+2. Pick a page of the preview with the radio buttons under the theme name. The first
+   page is drawn as soon as the window opens, and switching pages is instant.
 3. Draw on the sheet. The preview redraws after every change.
 4. **Apply** saves the sheet and reloads the theme, so the real interface shows the change.
 
@@ -42,7 +43,7 @@ show every part of the sheet.
 | Timeline | Tags, loop range, onion skin, frame numbers in each state, and layers in every state: visible, hidden, locked, discontinuous, open and closed groups, both as normal and as selected layers (so a hidden selected layer shows its active eye). Keyframes, empty cels, continuous and linked cels, the focused cel, the z-index mark, drop markers and the padding. |
 | Tools | Every tool in the toolbar (pressed, hovered and the last buttons), and context bars: brush, inks, dynamics, gradients, selection modes, drop-pixel buttons, tile modes, symmetry, outline options, drop-down buttons in each state, and a selection with its handles and pivots. |
 | Controls | A dialog with window buttons, buttons, check boxes and radio buttons in each state, fields, combo box arrows, sliders, file dialog buttons and field icons, plus a menu, a tooltip, a warning, every kind of scroll bar and color swatches. |
-| Main Window | Tabs (home, modified, close on hover and pressed), two editors with their own tabs, the color bar, color mode icons, the home page's face, the Canvas Size anchors, the debugger's buttons and the status bar. |
+| Window | Tabs (home, modified, close on hover and pressed), two editors with their own tabs, the color bar, color mode icons, the home page's face, the Canvas Size anchors, the debugger's buttons and the status bar. |
 | Cursors | Every mouse cursor on a checkered canvas. |
 
 When you edit a part that's on a different page, the line under the preview says where

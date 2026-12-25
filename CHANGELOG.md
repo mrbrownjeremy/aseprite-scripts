@@ -4,10 +4,11 @@
 
 ### Changed
 
-- Theme Editor: the preview is now five pages (Timeline, Tools, Controls, Main Window,
-  Cursors) picked from a list, which between them show every part of the sheet in
+- Theme Editor: the preview is now five pages (Timeline, Tools, Controls, Window,
+  Cursors) picked with a row of radio buttons, which between them show every part of the sheet in
   context. The timeline page has layers in every state, including selected layers that
-  are hidden or locked. The window opens on the current theme's sheet by itself, draws at
+  are hidden or locked. The window opens on the current theme's sheet by itself, with the first page
+  already drawn; switching pages is instant. It draws at
   the interface's own scale (the Zoom setting is gone), and is smaller.
 
 ### Added

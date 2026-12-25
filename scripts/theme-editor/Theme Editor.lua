@@ -6,7 +6,8 @@
 -- slices when you open it, and writes moved or resized slices back to theme.xml
 -- when you save. This window adds the rest. It opens the current theme's sheet
 -- by itself, and shows the preview one page at a time (Timeline, Tools,
--- Controls, Main Window, Cursors) at the interface's own scale.
+-- Controls, Window, Cursors), picked with radio buttons, at the interface's
+-- own scale.
 --   Edit Current   opens the sheet of the theme you're using. The built-in
 --                  themes are never changed: you're asked for a name and get
 --                  your own copy first.
@@ -252,10 +253,12 @@ end
 
 local PAGES = {}
 M.PAGES = PAGES
+-- Every page is the same size, so switching pages only redraws the canvas.
+M.PAGE_W, M.PAGE_H = 240, 176
 
 -- Timeline: every layer state, including selected layers that are hidden,
 -- locked or groups, plus tags, onion skin, linked and continuous cels.
-PAGES[#PAGES + 1] = { id = "timeline", name = "Timeline", w = 240, h = 166, draw = function(d)
+PAGES[#PAGES + 1] = { id = "timeline", name = "Timeline", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   local TB = 12
   local nameW = 70
   local fx = 3 * TB + nameW
@@ -362,7 +365,7 @@ PAGES[#PAGES + 1] = { id = "timeline", name = "Timeline", w = 240, h = 166, draw
 end }
 
 -- Tools, and the context bar each tool shows.
-PAGES[#PAGES + 1] = { id = "tools", name = "Tools", w = 240, h = 120, draw = function(d)
+PAGES[#PAGES + 1] = { id = "tools", name = "Tools", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.fill("face", 0, 0, d.W, d.H)
   local BH = 16
   -- Button-set items in each state.
@@ -453,7 +456,7 @@ PAGES[#PAGES + 1] = { id = "tools", name = "Tools", w = 240, h = 120, draw = fun
 end }
 
 -- Dialog controls in each state.
-PAGES[#PAGES + 1] = { id = "controls", name = "Controls", w = 240, h = 176, draw = function(d)
+PAGES[#PAGES + 1] = { id = "controls", name = "Controls", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.fill("workspace", 0, 0, d.W, d.H)
   local wx, wy, ww, wh = 2, 2, 150, 172
   d.part("window", wx, wy, ww, wh)
@@ -578,7 +581,7 @@ PAGES[#PAGES + 1] = { id = "controls", name = "Controls", w = 240, h = 176, draw
 end }
 
 -- The main window: tabs, editors, color bar, status bar, home page.
-PAGES[#PAGES + 1] = { id = "window", name = "Main Window", w = 240, h = 150, draw = function(d)
+PAGES[#PAGES + 1] = { id = "window", name = "Window", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.fill("face", 0, 0, d.W, d.H)
   d.text("File Edit Sprite Layer", "text", 4, 1)
   local y = 11
@@ -654,7 +657,7 @@ PAGES[#PAGES + 1] = { id = "window", name = "Main Window", w = 240, h = 150, dra
 end }
 
 -- Every mouse cursor on a checkered canvas.
-PAGES[#PAGES + 1] = { id = "cursors", name = "Cursors", w = 240, h = 68, draw = function(d)
+PAGES[#PAGES + 1] = { id = "cursors", name = "Cursors", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.checker(0, 0, d.W, d.H, 8)
   local ids = {}
   for name in pairs(d.parts) do
@@ -662,7 +665,7 @@ PAGES[#PAGES + 1] = { id = "cursors", name = "Cursors", w = 240, h = 68, draw = 
   end
   table.sort(ids)
   for i, id in ipairs(ids) do
-    d.part(id, 2 + ((i - 1) % 11) * 21, 2 + ((i - 1) // 11) * 22)
+    d.part(id, 6 + ((i - 1) % 8) * 29, 8 + ((i - 1) // 8) * 42)
   end
 end }
 
@@ -835,7 +838,6 @@ local TITLE = "Theme Editor"
 local SETTINGS_FILE = app.fs.joinPath(app.fs.userConfigPath, "theme-editor.txt")
 local dlg, bound, boundId, siteId, preview, labels, openDialog, place
 local page = M.PAGES[1]
-local reopening = false
 
 -- The page shown and where the window was: "<page id> <x> <y>".
 local function loadSettings()
@@ -894,9 +896,9 @@ local function redraw()
   local spr = sheetSprite()
   if spr then
     local src = M.source(spr, app.frame)
-    partPage = partPage or M.partPages(src)
     preview, labels = M.render(src, page.id)
     for _, name in ipairs(M.changedParts(lastSheet, src.image, src.parts)) do
+      partPage = partPage or M.partPages(src)
       if not editedSet[name] then
         editedSet[name] = true
         edited[#edited + 1] = name
@@ -1050,24 +1052,18 @@ openDialog = function()
   dlg = Dialog{ title = TITLE, onclose = function()
     if dlg and dlg.bounds then place = { x = dlg.bounds.x, y = dlg.bounds.y } end
     saveSettings()
-    if not reopening then unbindAll(); ThemeEditorDialog = nil end
+    unbindAll()
+    ThemeEditorDialog = nil
   end }
   ThemeEditorDialog = dlg
   dlg:label{ id = "theme", text = "" }
      :newrow()
-     :combobox{ id = "page", option = page.name, options = pageNames,
-                onchange = function()
-                  local p = M.page(dlg.data.page)
-                  if p == page then return end
-                  page = p
-                  -- Pages differ in height, so the window is rebuilt to fit.
-                  place = { x = dlg.bounds.x, y = dlg.bounds.y }
-                  reopening = true
-                  dlg:close()
-                  reopening = false
-                  openDialog()
-                end }
-     :newrow()
+  -- The pages, as one row of radio buttons.
+  for _, p in ipairs(M.PAGES) do
+    dlg:radio{ id = "page_" .. p.id, text = p.name, selected = p == page,
+               onclick = function() page = p; redraw() end }
+  end
+  dlg:newrow()
      -- Drawn at the interface's own scale, so parts show at their real size.
      :canvas{ id = "canvas", width = page.w, height = page.h, autoscaling = true,
               hexpand = false, vexpand = false,
@@ -1108,7 +1104,8 @@ openDialog = function()
 end
 
 loadSettings()
+-- Start on the current theme's sheet, unless a theme sheet is already in front.
+-- It opens before the window does, so the first page is drawn when it shows.
+if not sheetSprite() then editCurrent(false) end
 siteId = app.events:on("sitechange", function() if dlg then bind() end end)
 openDialog()
--- Start on the current theme's sheet, unless a theme sheet is already in front.
-if not sheetSprite() then editCurrent(false) end
