@@ -23,7 +23,8 @@
 ### Fixed
 
 - Theme Editor: the preview appears as soon as the window opens, without pressing Edit
-  Current. Button sets on the Tools page and the Canvas Size anchors on the Window page
+  Current or clicking in the window. A page's key now changes the page too, not just the
+  radio button. Button sets on the Tools page and the Canvas Size anchors on the Window page
   are drawn as Aseprite draws them, with shared borders instead of doubled frames.
 - Theme Editor: Edit Current no longer crashes Aseprite. The preview's labels are now drawn
   in the window instead of into the preview image, which crashed Aseprite 1.3.18.6. Preview

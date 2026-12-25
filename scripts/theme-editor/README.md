@@ -22,7 +22,8 @@ adds a preview, a safe copy and a way to load the result.
 
 Each button and page has a key, underlined in its name: **E** Edit Current, **S** Save
 as New, **A** Apply, **P** Preview Image, and for the pages **T** Timeline, **L** Tools,
-**C** Controls, **W** Window, **U** Cursors.
+**C** Controls, **W** Window, **U** Cursors. The keys work while the Theme Editor window has focus (click
+in it first); otherwise Aseprite takes them as its own shortcuts.
 
 **Save as New...** copies whichever theme sheet is open into a new theme under a new name.
 Later saves and Apply go to the new theme. Aseprite only finds new themes when it starts,

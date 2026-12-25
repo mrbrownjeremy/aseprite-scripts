@@ -839,7 +839,7 @@ if ThemeEditorDialog then ThemeEditorDialog:close() end
 
 local TITLE = "Theme Editor"
 local SETTINGS_FILE = app.fs.joinPath(app.fs.userConfigPath, "theme-editor.txt")
-local dlg, bound, boundId, siteId, preview, labels, openDialog, place
+local dlg, bound, boundId, siteId, preview, labels, openDialog, place, watchTimer
 local page = M.PAGES[1]
 
 -- The page shown and where the window was: "<page id> <x> <y>".
@@ -1056,6 +1056,8 @@ openDialog = function()
     if dlg and dlg.bounds then place = { x = dlg.bounds.x, y = dlg.bounds.y } end
     saveSettings()
     unbindAll()
+    if watchTimer then watchTimer:stop() end
+    dlg = nil
     ThemeEditorDialog = nil
   end }
   ThemeEditorDialog = dlg
@@ -1114,14 +1116,28 @@ loadSettings()
 if not sheetSprite() then editCurrent(false) end
 siteId = app.events:on("sitechange", function() if dlg then bind() end end)
 openDialog()
--- The sheet can still be settling into its tab as the window opens, so keep
--- trying for a moment until the first page is drawn.
-local tries = 0
-local startTimer
-startTimer = Timer{ interval = 0.15, ontick = function()
-  tries = tries + 1
-  if preview or not dlg or tries > 20 then startTimer:stop(); return end
-  if not sheetSprite() then editCurrent(false) end
-  bind()
+-- While the window is open, a timer does what Aseprite won't do for us:
+-- - for the first moments, repaints the preview (the canvas isn't painted
+--   when the window opens) and retries opening the sheet if it wasn't ready;
+-- - follows the page radio buttons, since pressing a radio button's key
+--   selects it without running its onclick.
+local ticks = 0
+watchTimer = Timer{ interval = 0.15, ontick = function()
+  if not dlg then watchTimer:stop(); return end
+  ticks = ticks + 1
+  if ticks <= 10 then
+    if not preview then
+      if not sheetSprite() then editCurrent(false) end
+      bind()
+    end
+    dlg:repaint()
+  end
+  for _, p in ipairs(M.PAGES) do
+    if dlg.data["page_" .. p.id] and p ~= page then
+      page = p
+      redraw()
+      break
+    end
+  end
 end }
-startTimer:start()
+watchTimer:start()
