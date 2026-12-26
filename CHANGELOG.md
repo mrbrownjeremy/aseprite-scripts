@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-26
+
+### Fixed
+
+- Theme Editor: tags on the Timeline page look like Aseprite's own, a label box in the
+  tag's color over its brace, instead of using the flag icon. The flag now appears where
+  Aseprite uses it: the notifications button at the end of the menu bar on the Window
+  page, both normal and red for unread news.
+
 ## 2026-12-25
 
 ### Changed

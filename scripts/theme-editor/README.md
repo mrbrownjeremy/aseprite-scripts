@@ -48,7 +48,7 @@ show every part of the sheet.
 | Timeline | Tags, loop range, onion skin, frame numbers in each state, and layers in every state: visible, hidden, locked, discontinuous, open and closed groups, both as normal and as selected layers (so a hidden selected layer shows its active eye). Keyframes, empty cels, continuous and linked cels, the focused cel, the z-index mark, drop markers and the padding. |
 | Tools | Every tool in the toolbar (pressed, hovered and the last buttons), and context bars: brush, inks, dynamics, gradients, selection modes, drop-pixel buttons, tile modes, symmetry, outline options, drop-down buttons in each state, and a selection with its handles and pivots. |
 | Controls | A dialog with window buttons, buttons, check boxes and radio buttons in each state, fields, combo box arrows, sliders, file dialog buttons and field icons, plus a menu, a tooltip, a warning, every kind of scroll bar and color swatches. |
-| Window | Tabs (home, modified, close on hover and pressed), two editors with their own tabs, the color bar, color mode icons, the home page's face, the Canvas Size anchors, the debugger's buttons and the status bar. |
+| Window | The notifications flag (normal and unread), tabs (home, modified, close on hover and pressed), two editors with their own tabs, the color bar, color mode icons, the home page's face, the Canvas Size anchors, the debugger's buttons and the status bar. |
 | Cursors | Every mouse cursor on a checkered canvas. |
 
 When you edit a part that's on a different page, the line under the preview says where

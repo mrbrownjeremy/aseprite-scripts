@@ -238,6 +238,14 @@ local function surface(src, w, h)
   function d.textIn(s, colorId, x, y, bw, bh)
     d.labels[#d.labels + 1] = { text = s, color = d.col(colorId), x = x, y = y, w = bw, h = bh }
   end
+  -- A tag label: a box in the tag's color, text in black or white to suit.
+  -- The window sizes the box to the text; the image gets an estimate.
+  function d.tag(s, c, x, y)
+    local dark = (c.red * 299 + c.green * 587 + c.blue * 114) / 1000 < 128
+    local tc = dark and Color(255, 255, 255) or Color(0, 0, 0)
+    d.rect(c, x, y, #s * 5 + 5, 10)
+    d.labels[#d.labels + 1] = { text = s, color = tc, bg = c, x = x + 2, y = y + 1 }
+  end
   function d.checker(x, y, cw, ch, step)
     step = step or 4
     for yy = 0, ch - 1, step do
@@ -270,12 +278,13 @@ PAGES[#PAGES + 1] = { id = "timeline", name = "Timeline", w = M.PAGE_W, h = M.PA
     d.part("timeline_" .. (state or "normal"), x, y, w, TB)
   end
 
-  -- Tags and the loop range.
-  d.part("flag_normal", fx + TB, 0)
-  d.text("Walk", "text", fx + TB + 18, 0)
-  d.part("flag_highlight", fx + 7 * TB, 0)
-  d.text("Idle", "text", fx + 7 * TB + 18, 0)
+  -- Tags, as Aseprite draws them: a label box in the tag's color, and the
+  -- tag's brace (the loop range part) under it across its frames.
+  d.fill("workspace", fx, 0, d.W - fx, 14)
+  d.tag("Walk", Color(0, 0, 0), fx + TB, 0)
   d.part("timeline_loop_range", fx + TB, 10, 5 * TB, 4)
+  d.tag("Idle", Color(0, 0, 0), fx + 6 * TB, 0)
+  d.part("timeline_loop_range", fx + 6 * TB, 10, 4 * TB, 4)
 
   -- Header: column icons, gear and onion skin, frame numbers.
   local hy = 14
@@ -585,6 +594,10 @@ end }
 PAGES[#PAGES + 1] = { id = "window", name = "Window", w = M.PAGE_W, h = M.PAGE_H, draw = function(d)
   d.fill("face", 0, 0, d.W, d.H)
   d.text("File Edit Sprite Layer", "text", 4, 1)
+  -- The notifications button at the end of the menu bar: no news, then
+  -- unread news (red).
+  d.fill("flag_normal", d.W - 38, 0, 16, 11); d.part("flag_normal", d.W - 38, 0)
+  d.fill("flag_active", d.W - 18, 0, 16, 11); d.part("flag_highlight", d.W - 18, 0)
   local y = 11
   d.fill("workspace", 0, y, d.W, 17)
   -- Tabs: home, active with hovered close, modified, pressed close, filler.
@@ -1084,6 +1097,11 @@ openDialog = function()
                       local m = gc:measureText(L.text)
                       x = x + (L.w - m.width) // 2
                       y = y + (L.h - m.height) // 2
+                    end
+                    if L.bg then
+                      local m = gc:measureText(L.text)
+                      gc.color = L.bg
+                      gc:fillRect(Rectangle(x - 2, y - 1, m.width + 4, m.height + 2))
                     end
                     gc.color = L.color
                     gc:fillText(L.text, x, y)
